@@ -277,7 +277,7 @@ export default function SearchFilters({
         <div className="filter-group category-filter-group">
           <label className="filter-label">Category</label>
           <div className="category-checkboxes" role="group" aria-label="Select categories">
-            {['Owner', 'Driver', 'Vendor'].map(category => (
+            {['Driver', 'Vendor', 'Owner'].map(category => (
               <label key={category} className={`category-checkbox-option category-${category.toLowerCase()}`}>
                 <input
                   type="checkbox"
