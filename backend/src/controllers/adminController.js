@@ -1,5 +1,11 @@
 const XLSX = require('xlsx');
 const pdfParse = require('pdf-parse');
+// Ensure Vercel file tracing includes pdf-parse's dynamically resolved pdf.js bundle.
+try {
+  require.resolve('pdf-parse/lib/pdf.js/v1.10.100/build/pdf.js');
+} catch {
+  // Ignore if resolved via another version path.
+}
 const PDFDocument = require('pdfkit');
 const bcrypt = require('bcryptjs');
 const prisma = require('../lib/prisma');
