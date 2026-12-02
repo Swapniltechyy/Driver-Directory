@@ -1,0 +1,203 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id           Int           @id @default(autoincrement())
+  email        String        @unique @db.VarChar(150)
+  name         String?       @db.VarChar(150)
+  passwordHash String        @map("password_hash") @db.VarChar(255)
+  isActive     Boolean       @default(true) @map("is_active")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  sessions     UserSession[]
+  ratings      Rating[]
+
+  @@map("users")
+}
+
+model Admin {
+  id           Int            @id @default(autoincrement())
+  email        String         @unique @db.VarChar(150)
+  name         String?        @db.VarChar(150)
+  passwordHash String         @map("password_hash") @db.VarChar(255)
+  isActive     Boolean        @default(true) @map("is_active")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+  sessions     AdminSession[]
+
+  @@map("admins")
+}
+
+model UserSession {
+  id        String    @id @default(cuid())
+  userId    Int       @map("user_id")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("user_sessions")
+}
+
+model AdminSession {
+  id        String    @id @default(cuid())
+  adminId   Int       @map("admin_id")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([expiresAt])
+  @@map("admin_sessions")
+}
+
+model City {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(100)
+  state     String   @default("West Bengal") @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  areas   Area[]
+  drivers Driver[]
+
+  @@map("cities")
+}
+
+model Area {
+  id        Int      @id @default(autoincrement())
+  cityId    Int      @map("city_id")
+  name      String   @db.VarChar(150)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  city    City     @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  drivers Driver[]
+
+  @@unique([cityId, name])
+  @@index([cityId])
+  @@map("areas")
+}
+
+model Category {
+  id   Int    @id @default(autoincrement())
+  code String @unique @db.VarChar(50)
+  name String @unique @db.VarChar(100)
+
+  drivers DriverCategory[]
+
+  @@map("categories")
+}
+
+model VehicleCategory {
+  id        Int       @id @default(autoincrement())
+  name      String    @unique @db.VarChar(120)
+  slug      String    @unique @db.VarChar(120)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  vehicles Vehicle[]
+
+  @@map("vehicle_categories")
+}
+
+model Driver {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(150)
+  initials    String   @db.VarChar(8)
+  avatarBg    String   @default("#E0F2FE") @map("avatar_bg") @db.VarChar(20)
+  avatarColor String   @default("#0369A1") @map("avatar_color") @db.VarChar(20)
+  cityId      Int      @map("city_id")
+  areaId      Int      @map("area_id")
+  rating      Int      @default(0)
+  hidden      Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  city       City             @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  area       Area             @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  contact    Contact?
+  vehicles   Vehicle[]
+  categories DriverCategory[]
+  ratings    Rating[]
+
+  @@index([name])
+  @@index([cityId, areaId])
+  @@index([hidden])
+  @@index([rating])
+  @@map("drivers")
+}
+
+model Contact {
+  id        Int      @id @default(autoincrement())
+  driverId  Int      @unique @map("driver_id")
+  phone     String   @default("") @db.VarChar(30)
+  whatsapp  String   @default("") @db.VarChar(30)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@index([phone])
+  @@map("contacts")
+}
+
+model DriverCategory {
+  driverId   Int @map("driver_id")
+  categoryId Int @map("category_id")
+
+  driver   Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([driverId, categoryId])
+  @@index([categoryId])
+  @@map("driver_categories")
+}
+
+model Vehicle {
+  id                Int      @id @default(autoincrement())
+  driverId          Int      @map("driver_id")
+  vehicleCategoryId Int?     @map("vehicle_category_id")
+  make              String   @default("") @db.VarChar(100)
+  model             String   @db.VarChar(100)
+  regNumber         String?  @map("reg_number") @db.VarChar(50)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  driver          Driver           @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  vehicleCategory VehicleCategory? @relation(fields: [vehicleCategoryId], references: [id], onDelete: SetNull)
+
+  @@index([driverId])
+  @@index([vehicleCategoryId])
+  @@index([model])
+  @@map("vehicles")
+}
+
+model Rating {
+  id        Int      @id @default(autoincrement())
+  driverId  Int      @map("driver_id")
+  userId    Int?     @map("user_id")
+  score     Int
+  source    String   @default("user") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([driverId, userId])
+  @@index([driverId])
+  @@map("ratings")
+}

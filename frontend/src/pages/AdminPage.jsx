@@ -1,21 +1,37 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  createAdminDriver, deleteAdminDriver, fetchAdminDrivers, fetchCities,
-  importAdminDrivers, updateAdminDriver, MOCK_DRIVERS
+  createAdminDriver,
+  deleteAdminDriver,
+  downloadAdminFile,
+  fetchAdminDrivers,
+  fetchAreas,
+  fetchCities,
+  fetchVehicleCategories,
+  importAdminDrivers,
+  updateAdminDriver
 } from '../services/api';
 
-const LOCAL_KEY = 'driver-directory-admin-records';
-const EMPTY_FORM = { name: '', phone: '', whatsapp: '', city: 'Darjeeling', area: 'Mall Road Stand', vehicleModel: 'Innova', categories: ['Driver'], rating: 0 };
-
-function readLocalRecords() { try { return JSON.parse(localStorage.getItem(LOCAL_KEY) || '[]'); } catch { return []; } }
-function writeLocalRecords(records) { localStorage.setItem(LOCAL_KEY, JSON.stringify(records)); }
+const EMPTY_FORM = {
+  name: '',
+  phone: '',
+  whatsapp: '',
+  city: '',
+  area: '',
+  vehicleMake: '',
+  vehicleModel: '',
+  categories: ['Driver'],
+  rating: 0
+};
 
 export default function AdminPage({ onLogout }) {
   const [drivers, setDrivers] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [search, setSearch] = useState('');
   const [cities, setCities] = useState([]);
+  const [areas, setAreas] = useState([]);
+  const [vehicleCategories, setVehicleCategories] = useState([]);
   const [status, setStatus] = useState('');
+  const [errorStatus, setErrorStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [totalRecords, setTotalRecords] = useState(0);
   const [editingId, setEditingId] = useState(null);
@@ -35,69 +51,186 @@ export default function AdminPage({ onLogout }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const loadDrivers = async (query = search) => {
+  const loadReferenceData = async () => {
     try {
-      const data = await fetchAdminDrivers(query);
-      setDrivers(data.drivers || []);
-      setTotalRecords(data.total || data.drivers?.length || 0);
-      if (!query.trim()) writeLocalRecords(data.drivers || []);
-    } catch {
-      let local = readLocalRecords();
-      if (!local.length) {
-        try {
-          const fallback = await (await fetch('/api/drivers')).json();
-          local = fallback.drivers || [];
-        } catch {
-          local = MOCK_DRIVERS;
-        }
-        writeLocalRecords(local);
-      }
-      const normalizedQuery = query.trim().toLowerCase();
-      setDrivers(normalizedQuery ? local.filter(driver => driver.name.toLowerCase().includes(normalizedQuery)) : local);
+      const [cityList, areaList, vehicleCatList] = await Promise.all([
+        fetchCities(),
+        fetchAreas('all'),
+        fetchVehicleCategories()
+      ]);
+      setCities(cityList);
+      setAreas(areaList);
+      setVehicleCategories(vehicleCatList);
+      setForm(prev => ({
+        ...prev,
+        city: prev.city || cityList[0]?.name || '',
+        area: prev.area || areaList.find(a => a.cityId === cityList[0]?.id)?.name || ''
+      }));
+    } catch (err) {
+      setErrorStatus(err.message || 'Failed to load location/vehicle reference data.');
     }
   };
 
-  useEffect(() => { fetchCities().then(setCities); loadDrivers(''); }, []);
+  const loadDrivers = async (query = search) => {
+    setErrorStatus('');
+    try {
+      const data = await fetchAdminDrivers(query);
+      setDrivers(data.drivers || []);
+      setTotalRecords(data.total ?? (data.drivers ? data.drivers.length : 0));
+    } catch (err) {
+      setErrorStatus(err.message || 'Failed to load driver records.');
+      setDrivers([]);
+    }
+  };
+
+  useEffect(() => {
+    loadReferenceData();
+    loadDrivers('');
+  }, []);
 
   const visibleCount = drivers.length;
   const ratedCount = useMemo(() => drivers.filter(driver => driver.rating > 0).length, [drivers]);
   const roleCount = useMemo(() => drivers.filter(driver => driver.categories.includes('Owner')).length, [drivers]);
-  const averageRating = useMemo(() => { const rated = drivers.filter(driver => driver.rating > 0); return rated.length ? (rated.reduce((sum, driver) => sum + Number(driver.rating), 0) / rated.length).toFixed(1) : '0.0'; }, [drivers]);
+
+  const cityAreas = useMemo(() => {
+    const selectedCity = cities.find(c => c.name.toLowerCase() === (form.city || '').toLowerCase());
+    if (!selectedCity) return areas;
+    return areas.filter(a => a.cityId === selectedCity.id);
+  }, [areas, cities, form.city]);
+
   const updateForm = (key, value) => setForm(previous => ({ ...previous, [key]: value }));
-  const toggleRole = role => setForm(previous => ({ ...previous, categories: previous.categories.includes(role) ? previous.categories.filter(item => item !== role) : [...previous.categories, role] }));
+  const toggleRole = role => setForm(previous => ({
+    ...previous,
+    categories: previous.categories.includes(role)
+      ? previous.categories.filter(item => item !== role)
+      : [...previous.categories, role]
+  }));
+
+  const buildDefaultForm = () => {
+    const firstCity = cities[0];
+    const firstArea = firstCity ? areas.find(a => a.cityId === firstCity.id) : null;
+    return {
+      ...EMPTY_FORM,
+      city: firstCity?.name || '',
+      area: firstArea?.name || ''
+    };
+  };
 
   const beginEdit = driver => {
-    setEditingId(driver.id); setIsFormOpen(true);
-    setForm({ name: driver.name || '', phone: driver.phone || '', whatsapp: driver.whatsapp || '', city: driver.cityName || 'Darjeeling', area: driver.areaName || 'Mall Road Stand', vehicleModel: driver.vehicleModel || 'Innova', categories: driver.categories || ['Driver'], rating: driver.rating || 0 });
+    setEditingId(driver.id);
+    setIsFormOpen(true);
+    setForm({
+      name: driver.name || '',
+      phone: driver.phone || '',
+      whatsapp: driver.whatsapp || '',
+      city: driver.cityName || cities[0]?.name || '',
+      area: driver.areaName || '',
+      vehicleMake: driver.vehicleMake || '',
+      vehicleModel: driver.vehicleModel || '',
+      categories: driver.categories?.length ? driver.categories : ['Driver'],
+      rating: driver.rating || 0
+    });
   };
-  const openCreate = () => { setEditingId(null); setForm(EMPTY_FORM); setCurrentView('add-driver'); };
-  const cancelEdit = () => { setEditingId(null); setIsFormOpen(false); setForm(EMPTY_FORM); setCurrentView('directory'); };
+
+  const openCreate = () => {
+    setEditingId(null);
+    setForm(buildDefaultForm());
+    setCurrentView('add-driver');
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setIsFormOpen(false);
+    setForm(buildDefaultForm());
+    setCurrentView('directory');
+  };
 
   const handleCreate = async event => {
-    event.preventDefault(); if (!form.name.trim()) return; setBusy(true);
+    event.preventDefault();
+    if (!form.name.trim()) return;
+    setBusy(true);
+    setStatus('');
+    setErrorStatus('');
     try {
-      if (editingId) { const updated = await updateAdminDriver(editingId, form); setStatus(`${updated.name} updated successfully.`); }
-      else { const created = await createAdminDriver(form); setStatus(`${created.name} added successfully.`); }
-      cancelEdit(); await loadDrivers('');
+      if (editingId) {
+        const updated = await updateAdminDriver(editingId, form);
+        setStatus(`${updated.name} updated successfully.`);
+      } else {
+        const created = await createAdminDriver(form);
+        setStatus(`${created.name} added successfully.`);
+      }
+      cancelEdit();
+      await Promise.all([loadReferenceData(), loadDrivers('')]);
       setCurrentView('directory');
-    } catch {
-      const wasEditing = Boolean(editingId); const local = readLocalRecords(); const editedRecord = editingId ? local.find(item => item.id === editingId) : null;
-      const created = { ...(editedRecord || {}), ...form, id: editingId || Date.now(), initials: form.name.split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase(), cityName: form.city, areaName: form.area, whatsapp: (form.whatsapp || form.phone || '').replace(/\D/g, '') };
-      const next = editingId ? local.map(item => item.id === editingId ? created : item) : [...local, created];
-      writeLocalRecords(next); cancelEdit(); setDrivers(next); setStatus(`${created.name} ${wasEditing ? 'updated in' : 'added to'} local demo data.`);
-      setCurrentView('directory');
-    } finally { setBusy(false); }
+    } catch (err) {
+      setErrorStatus(err.message || 'Failed to save driver record.');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleRating = async (driver, rating) => { try { await updateAdminDriver(driver.id, { rating }); } catch { const next = readLocalRecords().map(item => item.id === driver.id ? { ...item, rating } : item); writeLocalRecords(next); } setDrivers(previous => previous.map(item => item.id === driver.id ? { ...item, rating } : item)); };
+  const handleRating = async (driver, rating) => {
+    setErrorStatus('');
+    try {
+      const updated = await updateAdminDriver(driver.id, { rating });
+      setDrivers(previous => previous.map(item => (item.id === driver.id ? updated : item)));
+    } catch (err) {
+      setErrorStatus(err.message || 'Failed to update rating.');
+    }
+  };
+
   const handleVisibility = async driver => {
     const hidden = !driver.hidden;
-    try { await updateAdminDriver(driver.id, { hidden }); } catch { const next = readLocalRecords().map(item => item.id === driver.id ? { ...item, hidden } : item); writeLocalRecords(next); }
-    setDrivers(previous => previous.map(item => item.id === driver.id ? { ...item, hidden } : item));
-    setStatus(`${driver.name} is now ${hidden ? 'hidden from' : 'visible in'} the public directory.`);
+    setErrorStatus('');
+    try {
+      const updated = await updateAdminDriver(driver.id, { hidden });
+      setDrivers(previous => previous.map(item => (item.id === driver.id ? updated : item)));
+      setStatus(`${updated.name} is now ${hidden ? 'hidden from' : 'visible in'} the public directory.`);
+    } catch (err) {
+      setErrorStatus(err.message || 'Failed to update visibility.');
+    }
   };
-  const handleDelete = async driver => { if (!window.confirm(`Delete ${driver.name}'s record?`)) return; try { await deleteAdminDriver(driver.id); } catch { /* local fallback */ } const next = readLocalRecords().filter(item => item.id !== driver.id); writeLocalRecords(next); setDrivers(previous => previous.filter(item => item.id !== driver.id)); setStatus(`${driver.name} deleted.`); };
-  const handleImport = async event => { const file = event.target.files?.[0]; if (!file) return; setIsMobileMenuOpen(false); setBusy(true); try { const result = await importAdminDrivers(file); setStatus(`${result.imported} records imported from ${result.format === 'pdf' ? 'PDF' : 'spreadsheet'}. ${result.skipped} rows skipped.`); await loadDrivers(''); } catch (error) { setStatus(error.message || 'Import failed.'); } finally { event.target.value = ''; setBusy(false); } };
+
+  const handleDelete = async driver => {
+    if (!window.confirm(`Delete ${driver.name}'s record?`)) return;
+    setErrorStatus('');
+    try {
+      await deleteAdminDriver(driver.id);
+      setDrivers(previous => previous.filter(item => item.id !== driver.id));
+      setTotalRecords(prev => Math.max(0, prev - 1));
+      setStatus(`${driver.name} deleted.`);
+    } catch (err) {
+      setErrorStatus(err.message || 'Failed to delete driver.');
+    }
+  };
+
+  const handleImport = async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setIsMobileMenuOpen(false);
+    setBusy(true);
+    setStatus('');
+    setErrorStatus('');
+    try {
+      const result = await importAdminDrivers(file);
+      setStatus(`${result.imported} records imported from ${result.format === 'pdf' ? 'PDF' : 'spreadsheet'}. ${result.skipped} rows skipped.`);
+      await Promise.all([loadReferenceData(), loadDrivers('')]);
+    } catch (error) {
+      setErrorStatus(error.message || 'Import failed.');
+    } finally {
+      event.target.value = '';
+      setBusy(false);
+    }
+  };
+
+  const handleExport = async format => {
+    setErrorStatus('');
+    try {
+      await downloadAdminFile(format);
+    } catch (err) {
+      setErrorStatus(err.message || `Export (${format.toUpperCase()}) failed.`);
+    }
+  };
 
   return (
     <main className={`admin-page ${isFullscreen ? 'admin-fullscreen' : ''}`}>
@@ -116,7 +249,7 @@ export default function AdminPage({ onLogout }) {
         </div>
         <nav className={`sidebar-nav ${isMobileMenuOpen ? 'open' : ''}`}>
           <a href="#dashboard" className={currentView === 'directory' || currentView === 'dashboard' ? 'active' : ''} onClick={(e) => { e.preventDefault(); setCurrentView('directory'); setIsMobileMenuOpen(false); }}><i className="fa-solid fa-house"></i>Dashboard</a>
-          <a href="#add-driver" className={currentView === 'add-driver' ? 'active' : ''} onClick={(e) => { e.preventDefault(); setEditingId(null); setForm(EMPTY_FORM); setCurrentView('add-driver'); setIsMobileMenuOpen(false); }}><i className="fa-solid fa-user-plus"></i>Add Driver</a>
+          <a href="#add-driver" className={currentView === 'add-driver' ? 'active' : ''} onClick={(e) => { e.preventDefault(); setEditingId(null); setForm(buildDefaultForm()); setCurrentView('add-driver'); setIsMobileMenuOpen(false); }}><i className="fa-solid fa-user-plus"></i>Add Driver</a>
           <label className="sidebar-action"><i className="fa-solid fa-cloud-arrow-up"></i>Import Data<input type="file" accept=".xlsx,.xls,.csv,.pdf" onChange={handleImport} disabled={busy} /></label>
           <button type="button" className="sidebar-mobile-logout" onClick={() => { setIsMobileMenuOpen(false); onLogout(); }}><i className="fa-solid fa-right-from-bracket"></i>Sign out</button>
         </nav>
@@ -145,6 +278,18 @@ export default function AdminPage({ onLogout }) {
         </header>
 
         {status && <p className="admin-status" role="status">{status}</p>}
+        {errorStatus && (
+          <p className="admin-status" role="alert" style={{ background: '#FEF2F2', borderColor: '#FECACA', color: '#B91C1C' }}>
+            {errorStatus}
+          </p>
+        )}
+
+        <datalist id="admin-areas-list">
+          {cityAreas.map(area => <option key={area.id} value={area.name} />)}
+        </datalist>
+        <datalist id="admin-vehicle-models-list">
+          {vehicleCategories.map(vc => <option key={vc.id} value={vc.name} />)}
+        </datalist>
 
         {currentView === 'add-driver' ? (
           <section className="admin-add-page">
@@ -177,20 +322,37 @@ export default function AdminPage({ onLogout }) {
                     placeholder="Enter WhatsApp number"
                   />
                 </label>
+                <label>
+                  Vehicle Make
+                  <input
+                    value={form.vehicleMake}
+                    onChange={event => updateForm('vehicleMake', event.target.value)}
+                    placeholder="e.g. Toyota"
+                  />
+                </label>
               </div>
               <div className="admin-form-grid">
                 <label>
                   City
-                  <select value={form.city} onChange={event => updateForm('city', event.target.value)}>
-                    {cities.map(city => <option key={city.id} value={city.name}>{city.name}</option>)}
-                  </select>
+                  <input
+                    list="admin-cities-list"
+                    value={form.city}
+                    onChange={event => updateForm('city', event.target.value)}
+                    placeholder="Select or enter city"
+                    required
+                  />
+                  <datalist id="admin-cities-list">
+                    {cities.map(city => <option key={city.id} value={city.name} />)}
+                  </datalist>
                 </label>
                 <label>
                   Area / Stand
                   <input
+                    list="admin-areas-list"
                     value={form.area}
                     onChange={event => updateForm('area', event.target.value)}
                     placeholder="Enter stand or area"
+                    required
                   />
                 </label>
               </div>
@@ -198,6 +360,7 @@ export default function AdminPage({ onLogout }) {
                 <label>
                   Vehicle Model
                   <input
+                    list="admin-vehicle-models-list"
                     value={form.vehicleModel}
                     onChange={event => updateForm('vehicleModel', event.target.value)}
                     placeholder="e.g. Innova"
@@ -242,6 +405,15 @@ export default function AdminPage({ onLogout }) {
                   <i className="fa-solid fa-file-arrow-up"></i> Import
                   <input type="file" accept=".xlsx,.xls,.csv,.pdf" onChange={handleImport} disabled={busy} />
                 </label>
+                <button className="admin-outline-button" type="button" onClick={() => handleExport('xlsx')}>
+                  <i className="fa-solid fa-file-excel"></i> Excel
+                </button>
+                <button className="admin-outline-button" type="button" onClick={() => handleExport('csv')}>
+                  <i className="fa-solid fa-file-csv"></i> CSV
+                </button>
+                <button className="admin-outline-button" type="button" onClick={() => handleExport('pdf')}>
+                  <i className="fa-solid fa-file-pdf"></i> PDF
+                </button>
               </div>
               <span className="admin-toolbar-note">Accepted imports: Excel, CSV, PDF</span>
             </section>
@@ -266,12 +438,14 @@ export default function AdminPage({ onLogout }) {
                       <div className="admin-record-avatar">{driver.initials}</div>
                       <div className="record-identity">
                         <h3>{driver.name}</h3>
-                        <p><i className="fa-solid fa-car"></i> {driver.vehicleMake} {driver.vehicleModel}</p>
+                        <p><i className="fa-solid fa-car"></i> {[driver.vehicleMake, driver.vehicleModel].filter(Boolean).join(' ') || 'Vehicle not specified'}</p>
                       </div>
                     </div>
                     <div className="record-contact">
-                      <a href={`tel:${driver.phone.replace(/\s+/g, '')}`}><i className="fa-solid fa-phone"></i> {driver.phone}</a>
-                      <a className="admin-wa" href={`https://wa.me/${driver.whatsapp}`} target="_blank" rel="noreferrer"><i className="fa-brands fa-whatsapp"></i></a>
+                      <a href={`tel:${(driver.phone || '').replace(/\s+/g, '')}`}><i className="fa-solid fa-phone"></i> {driver.phone || 'N/A'}</a>
+                      {driver.whatsapp && (
+                        <a className="admin-wa" href={`https://wa.me/${driver.whatsapp}`} target="_blank" rel="noreferrer"><i className="fa-brands fa-whatsapp"></i></a>
+                      )}
                     </div>
                     <div className="record-location">
                       <strong><i className="fa-solid fa-location-dot"></i> {driver.cityName}</strong>
@@ -314,13 +488,37 @@ export default function AdminPage({ onLogout }) {
                   </div>
                   <div className="admin-form-grid">
                     <label>Whatsapp Number<input value={form.whatsapp} onChange={event => updateForm('whatsapp', event.target.value)} placeholder="Enter WhatsApp number" /></label>
+                    <label>Vehicle Make<input value={form.vehicleMake} onChange={event => updateForm('vehicleMake', event.target.value)} placeholder="e.g. Toyota" /></label>
                   </div>
                   <div className="admin-form-grid">
-                    <label>City<select value={form.city} onChange={event => updateForm('city', event.target.value)}>{cities.map(city => <option key={city.id}>{city.name}</option>)}</select></label>
-                    <label>Area / Stand<input value={form.area} onChange={event => updateForm('area', event.target.value)} /></label>
+                    <label>
+                      City
+                      <input
+                        list="admin-cities-list"
+                        value={form.city}
+                        onChange={event => updateForm('city', event.target.value)}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Area / Stand
+                      <input
+                        list="admin-areas-list"
+                        value={form.area}
+                        onChange={event => updateForm('area', event.target.value)}
+                        required
+                      />
+                    </label>
                   </div>
                   <div className="admin-form-grid">
-                    <label>Vehicle Model<input value={form.vehicleModel} onChange={event => updateForm('vehicleModel', event.target.value)} /></label>
+                    <label>
+                      Vehicle Model
+                      <input
+                        list="admin-vehicle-models-list"
+                        value={form.vehicleModel}
+                        onChange={event => updateForm('vehicleModel', event.target.value)}
+                      />
+                    </label>
                   </div>
                   <fieldset className="role-fieldset">
                     <legend>Category</legend>

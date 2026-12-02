@@ -18,7 +18,7 @@ export default function DriverModal({ driver, selectedCategories = [], isOpen, o
     }
   };
 
-  const cleanPhone = driver.phone.replace(/\s+/g, '');
+  const cleanPhone = (driver.phone || '').replace(/\s+/g, '');
 
   return (
     <div
@@ -104,17 +104,21 @@ export default function DriverModal({ driver, selectedCategories = [], isOpen, o
         </div>
 
         <div className="modal-actions">
-          <a href={`tel:${cleanPhone}`} className="btn-call">
-            <i className="fa-solid fa-phone"></i> Call Driver
-          </a>
-          <a
-            href={`https://wa.me/${driver.whatsapp}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-wa"
-          >
-            <i className="fa-brands fa-whatsapp"></i> WhatsApp
-          </a>
+          {cleanPhone && (
+            <a href={`tel:${cleanPhone}`} className="btn-call">
+              <i className="fa-solid fa-phone"></i> Call Driver
+            </a>
+          )}
+          {driver.whatsapp && (
+            <a
+              href={`https://wa.me/${driver.whatsapp}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-wa"
+            >
+              <i className="fa-brands fa-whatsapp"></i> WhatsApp
+            </a>
+          )}
         </div>
       </div>
     </div>

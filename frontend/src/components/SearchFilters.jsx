@@ -1,5 +1,4 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { CAR_TYPES } from '../constants/carTypes';
 
 export default function SearchFilters({
   searchQuery,
@@ -10,12 +9,11 @@ export default function SearchFilters({
   areas,
   selectedArea,
   setSelectedArea,
+  vehicleCategories = [],
   selectedCarCategory = 'all',
   setSelectedCarCategory,
   selectedCategories,
   onCategoryToggle,
-  isPopoverOpen,
-  setIsPopoverOpen,
   onSearch,
   onClear
 }) {
@@ -72,7 +70,7 @@ export default function SearchFilters({
   return (
     <section className="filter-card" aria-label="Directory Search Filters">
       <div className="filter-grid">
-        
+
         {/* Name Search Input */}
         <div className="filter-group">
           <div className="input-icon-wrapper">
@@ -254,18 +252,18 @@ export default function SearchFilters({
                 >
                   All Car Categories
                 </div>
-                {CAR_TYPES.map(type => (
+                {vehicleCategories.map(vc => (
                   <div
-                    key={type}
-                    className={`custom-select-option ${selectedCarCategory === type ? 'selected' : ''}`}
+                    key={vc.id || vc.name}
+                    className={`custom-select-option ${selectedCarCategory === vc.name ? 'selected' : ''}`}
                     role="option"
-                    aria-selected={selectedCarCategory === type}
+                    aria-selected={selectedCarCategory === vc.name}
                     onClick={() => {
-                      if (setSelectedCarCategory) setSelectedCarCategory(type);
+                      if (setSelectedCarCategory) setSelectedCarCategory(vc.name);
                       setIsCarDropdownOpen(false);
                     }}
                   >
-                    {type}
+                    {vc.name}
                   </div>
                 ))}
               </div>

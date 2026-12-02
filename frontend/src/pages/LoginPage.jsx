@@ -1,23 +1,24 @@
 import React, { useState } from 'react';
-
-const DEMO_CREDENTIALS = {
-  username: 'user@driverhub.com',
-  password: 'Driver@123'
-};
+import { loginUser } from '../services/api';
 
 export default function LoginPage({ onLogin }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    if (username.trim() === DEMO_CREDENTIALS.username && password === DEMO_CREDENTIALS.password) {
-      localStorage.setItem('driver-directory-auth', 'true');
+    setError('');
+    setBusy(true);
+    try {
+      await loginUser(username.trim(), password, 'user');
       onLogin();
-      return;
+    } catch (err) {
+      setError(err.message || 'Invalid email or password.');
+    } finally {
+      setBusy(false);
     }
-    setError('Invalid login details. Please use the demo credentials below.');
   };
 
   return (
@@ -82,15 +83,15 @@ export default function LoginPage({ onLogin }) {
           <p className="login-subtitle">Your verified transport network, all in one place.</p>
 
           <form className="login-form" onSubmit={handleSubmit}>
-            <label htmlFor="username">Email or username</label>
+            <label htmlFor="username">Email</label>
             <div className="login-input-wrap">
               <i className="fa-solid fa-user"></i>
               <input
                 id="username"
-                type="text"
+                type="email"
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
-                placeholder="Enter your username"
+                placeholder="Enter your email"
                 autoComplete="username"
                 required
               />
@@ -112,17 +113,11 @@ export default function LoginPage({ onLogin }) {
 
             {error && <p className="login-error" role="alert">{error}</p>}
 
-            <button type="submit" className="login-submit">
-              <span>Sign in</span>
+            <button type="submit" className="login-submit" disabled={busy}>
+              <span>{busy ? 'Signing in...' : 'Sign in'}</span>
               <i className="fa-solid fa-arrow-right"></i>
             </button>
           </form>
-
-          <div className="demo-credentials">
-            <span className="demo-label">Demo access</span>
-            <code>{DEMO_CREDENTIALS.username}</code>
-            <code>{DEMO_CREDENTIALS.password}</code>
-          </div>
         </section>
       </div>
     </main>

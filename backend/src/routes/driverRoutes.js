@@ -1,8 +1,11 @@
 const express = require('express');
-const router = express.Router();
 const driverController = require('../controllers/driverController');
+const { requireDirectoryAuth } = require('../lib/jwt');
 
-router.get('/drivers', driverController.getDrivers);
-router.get('/drivers/:id', driverController.getDriverById);
+const router = express.Router();
+
+router.get('/drivers', requireDirectoryAuth, driverController.getDrivers);
+router.get('/drivers/:id', requireDirectoryAuth, driverController.getDriverById);
+router.patch('/drivers/:id/rating', requireDirectoryAuth, driverController.updateRating);
 
 module.exports = router;

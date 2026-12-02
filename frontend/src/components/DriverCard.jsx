@@ -46,24 +46,30 @@ export default function DriverCard({ driver, selectedCategories = [], onSelectDr
 
       {/* Phone & WhatsApp */}
       <div className="card-col-contact">
-        <a
-          href={`tel:${driver.phone.replace(/\s+/g, '')}`}
-          className="phone-link"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <i className="fa-solid fa-phone"></i>
-          <span>{driver.phone}</span>
-        </a>
-        <a
-          href={`https://wa.me/${driver.whatsapp}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="wa-btn"
-          title="Chat on WhatsApp"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <i className="fa-brands fa-whatsapp"></i>
-        </a>
+        {driver.phone ? (
+          <a
+            href={`tel:${driver.phone.replace(/\s+/g, '')}`}
+            className="phone-link"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <i className="fa-solid fa-phone"></i>
+            <span>{driver.phone}</span>
+          </a>
+        ) : (
+          <span className="phone-link">No phone</span>
+        )}
+        {driver.whatsapp && (
+          <a
+            href={`https://wa.me/${driver.whatsapp}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="wa-btn"
+            title="Chat on WhatsApp"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <i className="fa-brands fa-whatsapp"></i>
+          </a>
+        )}
       </div>
 
       {/* Location */}

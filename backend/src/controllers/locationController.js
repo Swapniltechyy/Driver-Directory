@@ -1,23 +1,65 @@
-const { CITIES_DATA, AREAS_DATA } = require('../data/seedData');
+const prisma = require('../lib/prisma');
 
-exports.getCities = (req, res) => {
+exports.getCities = async (req, res) => {
   try {
-    res.json(CITIES_DATA);
+    const cities = await prisma.city.findMany({
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, state: true }
+    });
+    res.json(cities);
   } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch cities' });
+    console.error('[Locations] getCities error:', error);
+    res.status(500).json({ error: 'Failed to fetch cities from database' });
   }
 };
 
-exports.getAreas = (req, res) => {
+exports.getAreas = async (req, res) => {
   try {
     const { cityId } = req.query;
-    if (cityId && cityId !== 'all') {
-      const parsedCityId = parseInt(cityId, 10);
-      const filteredAreas = AREAS_DATA.filter(area => area.cityId === parsedCityId);
-      return res.json(filteredAreas);
+    const where = {};
+
+    if (cityId && cityId !== 'all' && cityId !== '') {
+      const parsedCityId = Number.parseInt(cityId, 10);
+      if (Number.isNaN(parsedCityId)) {
+        return res.status(400).json({ error: 'Invalid cityId parameter' });
+      }
+      where.cityId = parsedCityId;
     }
-    res.json(AREAS_DATA);
+
+    const areas = await prisma.area.findMany({
+      where,
+      orderBy: { name: 'asc' },
+      select: { id: true, cityId: true, name: true }
+    });
+    res.json(areas);
   } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch areas' });
+    console.error('[Locations] getAreas error:', error);
+    res.status(500).json({ error: 'Failed to fetch areas from database' });
+  }
+};
+
+exports.getVehicleCategories = async (req, res) => {
+  try {
+    const vehicleCategories = await prisma.vehicleCategory.findMany({
+      orderBy: { id: 'asc' },
+      select: { id: true, name: true, slug: true }
+    });
+    res.json(vehicleCategories);
+  } catch (error) {
+    console.error('[Locations] getVehicleCategories error:', error);
+    res.status(500).json({ error: 'Failed to fetch vehicle categories from database' });
+  }
+};
+
+exports.getCategories = async (req, res) => {
+  try {
+    const categories = await prisma.category.findMany({
+      orderBy: { id: 'asc' },
+      select: { id: true, code: true, name: true }
+    });
+    res.json(categories);
+  } catch (error) {
+    console.error('[Locations] getCategories error:', error);
+    res.status(500).json({ error: 'Failed to fetch categories from database' });
   }
 };

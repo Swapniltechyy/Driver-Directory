@@ -1,38 +1,115 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import DriverDirectoryPage from './pages/DriverDirectoryPage';
 import LoginPage from './pages/LoginPage';
+import SignupPage from './pages/SignupPage';
 import AdminPage from './pages/AdminPage';
 import AdminLoginPage from './pages/AdminLoginPage';
+import {
+  clearAdminToken,
+  clearUserToken,
+  fetchCurrentAdmin,
+  fetchCurrentUser,
+  getAdminToken,
+  getUserToken,
+  logoutAdmin,
+  logoutUser
+} from './services/api';
 
 export default function App() {
-  const [isAuthenticated, setIsAuthenticated] = React.useState(
-    () => localStorage.getItem('driver-directory-auth') === 'true'
-  );
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = React.useState(
-    () => localStorage.getItem('driver-directory-admin-auth') === 'true'
-  );
-  const isAdminRoute = window.location.pathname.replace(/\/$/, '') === '/admin';
+  const pathname = window.location.pathname.replace(/\/$/, '') || '/';
+  const isAdminRoute = pathname === '/admin';
+  const isSignupRoute = pathname === '/signup';
 
-  if (isAdminRoute && !isAdminAuthenticated) {
-    return <AdminLoginPage onLogin={() => setIsAdminAuthenticated(true)} />;
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(!isSignupRoute);
+
+  useEffect(() => {
+    let active = true;
+
+    async function verifySession() {
+      localStorage.removeItem('driver-directory-admin-records');
+
+      if (isSignupRoute) {
+        if (active) setCheckingAuth(false);
+        return;
+      }
+
+      if (isAdminRoute) {
+        const token = getAdminToken();
+        if (!token) {
+          if (active) setCheckingAuth(false);
+          return;
+        }
+        try {
+          await fetchCurrentAdmin();
+          if (active) setIsAdminAuthenticated(true);
+        } catch {
+          clearAdminToken();
+          if (active) setIsAdminAuthenticated(false);
+        } finally {
+          if (active) setCheckingAuth(false);
+        }
+        return;
+      }
+
+      const token = getUserToken();
+      if (!token) {
+        if (active) setCheckingAuth(false);
+        return;
+      }
+      try {
+        await fetchCurrentUser();
+        if (active) setIsAuthenticated(true);
+      } catch {
+        clearUserToken();
+        if (active) setIsAuthenticated(false);
+      } finally {
+        if (active) setCheckingAuth(false);
+      }
+    }
+
+    verifySession();
+    return () => { active = false; };
+  }, [isAdminRoute, isSignupRoute]);
+
+  if (checkingAuth) {
+    return (
+      <div style={{ textAlign: 'center', padding: '60px 20px', color: '#1E293B' }}>
+        <i className="fa-solid fa-spinner fa-spin fa-2x"></i>
+        <p style={{ marginTop: '12px', fontWeight: 600 }}>Verifying session...</p>
+      </div>
+    );
+  }
+
+  if (isSignupRoute) {
+    return <SignupPage />;
+  }
+
+  if (isAdminRoute) {
+    if (!isAdminAuthenticated) {
+      return <AdminLoginPage onLogin={() => setIsAdminAuthenticated(true)} />;
+    }
+    return (
+      <AdminPage
+        onLogout={async () => {
+          await logoutAdmin();
+          setIsAdminAuthenticated(false);
+        }}
+      />
+    );
   }
 
   if (!isAuthenticated) {
     return <LoginPage onLogin={() => setIsAuthenticated(true)} />;
   }
 
-  if (isAdminRoute) {
-    return <AdminPage onLogout={() => {
-      localStorage.removeItem('driver-directory-admin-auth');
-      localStorage.removeItem('driver-directory-admin-token');
-      setIsAdminAuthenticated(false);
-    }} />;
-  }
-
   return (
-    <DriverDirectoryPage onLogout={() => {
-      localStorage.removeItem('driver-directory-auth');
-      setIsAuthenticated(false);
-    }} />
+    <DriverDirectoryPage
+      onLogout={async () => {
+        await logoutUser();
+        setIsAuthenticated(false);
+      }}
+    />
   );
 }
