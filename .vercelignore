@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+.env
+**/.env
+.env.*
+!**/.env.example
+*.log
+.git
+.vscode
+.idea
+DB.md
+UI.md
+decisions.md
+project-context.md

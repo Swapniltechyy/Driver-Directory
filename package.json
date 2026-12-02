@@ -6,7 +6,12 @@
     "start": "node backend/server.js",
     "dev": "npm run dev:frontend",
     "dev:backend": "cd backend && npm start",
-    "dev:frontend": "cd frontend && npm run dev"
+    "dev:frontend": "cd frontend && npm run dev",
+    "build": "npm run prisma:generate --prefix backend && npm run build --prefix frontend",
+    "vercel-build": "npm run prisma:generate --prefix backend && npm run build --prefix frontend"
+  },
+  "engines": {
+    "node": ">=18.0.0"
   },
   "keywords": ["react", "jsx", "node", "express", "driver-directory"],
   "author": "Travel & Tourism Team",

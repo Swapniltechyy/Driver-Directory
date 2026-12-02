@@ -10,8 +10,12 @@ const adminRoutes = require('./routes/adminRoutes');
 
 const app = express();
 
-app.use(cors());
-app.use(express.json());
+const corsOrigin = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',').map(origin => origin.trim()).filter(Boolean)
+  : true;
+
+app.use(cors({ origin: corsOrigin, credentials: true }));
+app.use(express.json({ limit: '4mb' }));
 
 // Health Check (verifies Neon PostgreSQL connectivity)
 app.get('/api/health', async (req, res) => {
@@ -39,12 +43,18 @@ app.use('/api', locationRoutes);
 app.use('/api', driverRoutes);
 app.use('/api/admin', adminRoutes);
 
-// Serve Frontend Static Build if present
-const frontendBuildPath = path.join(__dirname, '../../frontend/dist');
-app.use(express.static(frontendBuildPath));
-
-app.get('*', (req, res) => {
-  res.sendFile(path.join(frontendBuildPath, 'index.html'));
+app.use('/api/*', (req, res) => {
+  res.status(404).json({ error: 'API endpoint not found' });
 });
+
+// Serve Frontend Static Build when running standalone Node server (Vercel CDN serves frontend/dist directly)
+if (!process.env.VERCEL) {
+  const frontendBuildPath = path.join(__dirname, '../../frontend/dist');
+  app.use(express.static(frontendBuildPath));
+
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(frontendBuildPath, 'index.html'));
+  });
+}
 
 module.exports = app;

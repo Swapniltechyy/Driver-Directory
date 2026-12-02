@@ -1,4 +1,4 @@
-const API_BASE_URL = '/api';
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
 const USER_TOKEN_KEY = 'driver-directory-user-token';
 const ADMIN_TOKEN_KEY = 'driver-directory-admin-token';
 

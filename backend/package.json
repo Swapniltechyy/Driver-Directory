@@ -7,18 +7,21 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
+    "postinstall": "prisma generate",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "seed": "node prisma/seed.js",
     "create-account": "node scripts/create-account.js"
   },
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
-    "drivermng-workspace": "file:..",
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.0.2",
