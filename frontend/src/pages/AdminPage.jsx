@@ -464,7 +464,7 @@ export default function AdminPage({ onLogout }) {
                   Cancel
                 </button>
                 <button className="admin-primary-button" type="submit" disabled={busy}>
-                  <i className="fa-solid fa-floppy-disk"></i> Save Driver
+                  <i className={busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-floppy-disk'}></i> {busy ? 'Saving...' : 'Save Driver'}
                 </button>
               </div>
             </form>
@@ -593,8 +593,14 @@ export default function AdminPage({ onLogout }) {
                 <form className="admin-form admin-edit-popover" onSubmit={handleCreate}>
                   <div className="admin-section-heading">
                     <h2>Edit Driver</h2>
-                    <button type="button" onClick={cancelEdit} aria-label="Close"><i className="fa-solid fa-xmark"></i></button>
+                    <button type="button" onClick={cancelEdit} disabled={busy} aria-label="Close"><i className="fa-solid fa-xmark"></i></button>
                   </div>
+                  {busy && (
+                    <div className="edit-saving-loader" role="status" aria-live="polite">
+                      <i className="fa-solid fa-circle-notch fa-spin"></i>
+                      <span>Saving changes to database...</span>
+                    </div>
+                  )}
                   <div className="admin-form-grid">
                     <label>Full Name<input value={form.name} onChange={event => updateForm('name', event.target.value)} required /></label>
                     <label>Phone Number<input value={form.phone} onChange={event => updateForm('phone', event.target.value)} /></label>
@@ -641,7 +647,9 @@ export default function AdminPage({ onLogout }) {
                   </fieldset>
                   <div className="admin-form-actions">
                     <button className="admin-cancel-button" type="button" onClick={cancelEdit}>Cancel</button>
-                    <button className="admin-primary-button" type="submit" disabled={busy}><i className="fa-solid fa-floppy-disk"></i> Save</button>
+                    <button className="admin-primary-button" type="submit" disabled={busy}>
+                      <i className={busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-floppy-disk'}></i> {busy ? 'Saving...' : 'Save'}
+                    </button>
                   </div>
                 </form>
               )}

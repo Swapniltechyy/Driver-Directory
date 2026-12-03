@@ -17,6 +17,7 @@ export default function SearchFilters({
   onSearch,
   onClear
 }) {
+  const [isExpanded, setIsExpanded] = useState(false);
   const [isCityDropdownOpen, setIsCityDropdownOpen] = useState(false);
   const [isAreaDropdownOpen, setIsAreaDropdownOpen] = useState(false);
   const [isCarDropdownOpen, setIsCarDropdownOpen] = useState(false);
@@ -67,25 +68,49 @@ export default function SearchFilters({
     }
   };
 
-  return (
-    <section className="filter-card" aria-label="Directory Search Filters">
-      <div className="filter-grid">
+  const activeFilterCount =
+    (selectedCity !== 'all' ? 1 : 0) +
+    (selectedArea !== 'all' ? 1 : 0) +
+    (selectedCarCategory !== 'all' ? 1 : 0) +
+    (selectedCategories?.length || 0);
 
-        {/* Name Search Input */}
-        <div className="filter-group">
-          <div className="input-icon-wrapper">
-            <i className="fa-solid fa-magnifying-glass field-icon"></i>
-            <input
-              type="text"
-              className="search-input"
-              placeholder="Search driver name..."
-              aria-label="Search driver name"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={handleKeyDown}
-            />
-          </div>
+  return (
+    <section className={`filter-card filter-card-compact ${isExpanded ? 'is-expanded' : 'is-collapsed'}`} aria-label="Directory Search Filters">
+      <div className="filter-compact-bar">
+        <div className="input-icon-wrapper filter-compact-search">
+          <i className="fa-solid fa-magnifying-glass field-icon"></i>
+          <input
+            type="text"
+            className="search-input"
+            placeholder="Search driver name..."
+            aria-label="Search driver name"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={handleKeyDown}
+          />
         </div>
+
+        <button
+          type="button"
+          className={`filter-toggle-btn ${isExpanded || activeFilterCount > 0 ? 'has-active' : ''}`}
+          aria-expanded={isExpanded}
+          onClick={() => setIsExpanded(prev => !prev)}
+        >
+          <i className="fa-solid fa-sliders"></i>
+          <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+          <i className={`fa-solid fa-chevron-down filter-toggle-chevron ${isExpanded ? 'rotate' : ''}`}></i>
+        </button>
+
+        {(activeFilterCount > 0 || searchQuery) && (
+          <button type="button" className="btn-clear btn-clear-compact" title="Clear all active filters" onClick={onClear}>
+            <i className="fa-solid fa-rotate-left"></i>
+            <span>Clear</span>
+          </button>
+        )}
+      </div>
+
+      {isExpanded && (
+      <div className="filter-grid filter-grid-drawer">
 
         {/* City Dropdown */}
         <div className={`filter-group city-filter-group ${isCityDropdownOpen ? 'dropdown-open' : ''}`} ref={cityDropdownRef} style={{ position: 'relative' }}>
@@ -288,13 +313,8 @@ export default function SearchFilters({
           </div>
         </div>
 
-        {/* Clear Filters Button */}
-        <button type="button" className="btn-clear" title="Clear all active filters" onClick={onClear}>
-          <i className="fa-solid fa-rotate-left"></i>
-          <span>Clear</span>
-        </button>
-
       </div>
+      )}
     </section>
   );
 }
