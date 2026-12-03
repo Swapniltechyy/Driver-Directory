@@ -119,46 +119,96 @@ async function ensureRoleCategories(tx) {
   return byName;
 }
 
-async function resolveCity(tx, cityInput) {
+async function resolveCity(tx, cityInput, cityCache = null) {
   const raw = cleanText(cityInput);
   if (!raw) return null;
+
+  const cacheKey = raw.toLowerCase();
+  if (cityCache && cityCache.has(cacheKey)) {
+    return cityCache.get(cacheKey);
+  }
 
   const numericId = Number(raw);
   if (Number.isInteger(numericId) && String(numericId) === raw) {
     const byId = await tx.city.findUnique({ where: { id: numericId } });
-    if (byId) return byId;
+    if (byId) {
+      if (cityCache) cityCache.set(byId.name.toLowerCase(), byId);
+      return byId;
+    }
   }
 
   const byName = await tx.city.findFirst({
     where: { name: { equals: raw, mode: 'insensitive' } }
   });
-  if (byName) return byName;
+  if (byName) {
+    if (cityCache) cityCache.set(cacheKey, byName);
+    return byName;
+  }
 
-  return tx.city.create({ data: { name: raw } });
+  try {
+    const created = await tx.city.create({ data: { name: raw } });
+    if (cityCache) cityCache.set(cacheKey, created);
+    return created;
+  } catch (err) {
+    if (err.code === 'P2002') {
+      const existing = await tx.city.findFirst({ where: { name: { equals: raw, mode: 'insensitive' } } });
+      if (existing) {
+        if (cityCache) cityCache.set(cacheKey, existing);
+        return existing;
+      }
+    }
+    throw err;
+  }
 }
 
-async function resolveArea(tx, areaInput, cityId) {
+async function resolveArea(tx, areaInput, cityId, areaCache = null) {
   const raw = cleanText(areaInput);
   if (!raw) return null;
+
+  const cacheKey = cityId + ':' + raw.toLowerCase();
+  if (areaCache && areaCache.has(cacheKey)) {
+    return areaCache.get(cacheKey);
+  }
 
   const numericId = Number(raw);
   if (Number.isInteger(numericId) && String(numericId) === raw) {
     const byId = await tx.area.findFirst({ where: { id: numericId, cityId } });
-    if (byId) return byId;
+    if (byId) {
+      if (areaCache) areaCache.set(cityId + ':' + byId.name.toLowerCase(), byId);
+      return byId;
+    }
   }
 
   const byName = await tx.area.findFirst({
     where: { cityId, name: { equals: raw, mode: 'insensitive' } }
   });
-  if (byName) return byName;
+  if (byName) {
+    if (areaCache) areaCache.set(cacheKey, byName);
+    return byName;
+  }
 
-  return tx.area.create({ data: { cityId, name: raw } });
+  try {
+    const created = await tx.area.create({ data: { cityId, name: raw } });
+    if (areaCache) areaCache.set(cacheKey, created);
+    return created;
+  } catch (err) {
+    if (err.code === 'P2002') {
+      const existing = await tx.area.findFirst({ where: { cityId, name: { equals: raw, mode: 'insensitive' } } });
+      if (existing) {
+        if (areaCache) areaCache.set(cacheKey, existing);
+        return existing;
+      }
+    }
+    throw err;
+  }
 }
 
-async function resolveVehicleCategory(tx, vehicleModel, vehicleMake, vehicleCategoryIdInput) {
+async function resolveVehicleCategory(tx, vehicleModel, vehicleMake, vehicleCategoryIdInput, cachedCategories = null) {
   if (vehicleCategoryIdInput) {
     const parsed = Number.parseInt(vehicleCategoryIdInput, 10);
     if (!Number.isNaN(parsed)) {
+      const cachedMatch = cachedCategories?.find(vc => vc.id === parsed);
+      if (cachedMatch) return cachedMatch;
       const byId = await tx.vehicleCategory.findUnique({ where: { id: parsed } });
       if (byId) return byId;
     }
@@ -167,7 +217,7 @@ async function resolveVehicleCategory(tx, vehicleModel, vehicleMake, vehicleCate
   const model = cleanText(vehicleModel);
   if (!model) return null;
 
-  const categories = await tx.vehicleCategory.findMany();
+  const categories = cachedCategories || await tx.vehicleCategory.findMany();
   const matched = categories.find(vc =>
     matchesCarType({ vehicleMake, vehicleModel: model, vehicleCategoryName: '' }, vc.name)
   );
@@ -176,7 +226,7 @@ async function resolveVehicleCategory(tx, vehicleModel, vehicleMake, vehicleCate
   return null;
 }
 
-async function createDriverTx(tx, payload) {
+async function createDriverTx(tx, payload, options = {}) {
   const name = cleanText(payload.name || payload.driverName);
   if (!name) {
     const error = new Error('Name is required');
@@ -184,15 +234,15 @@ async function createDriverTx(tx, payload) {
     throw error;
   }
 
-  const city = await resolveCity(tx, payload.cityId || payload.city || payload.cityName);
-  if (!city) {
+  const cityInput = payload.cityId || payload.city || payload.cityName;
+  if (!cleanText(cityInput)) {
     const error = new Error('City is required');
     error.statusCode = 400;
     throw error;
   }
 
-  const area = await resolveArea(tx, payload.areaId || payload.area || payload.areaName, city.id);
-  if (!area) {
+  const areaInput = payload.areaId || payload.area || payload.areaName;
+  if (!cleanText(areaInput)) {
     const error = new Error('Area / Stand is required');
     error.statusCode = 400;
     throw error;
@@ -210,10 +260,26 @@ async function createDriverTx(tx, payload) {
   const hidden = Boolean(payload.hidden);
   const palette = pickAvatarColors(name);
 
-  const roleMap = await ensureRoleCategories(tx);
-  const vehicleCategory = await resolveVehicleCategory(tx, vehicleModel, vehicleMake, payload.vehicleCategoryId);
+  const [city, roleMap, vehicleCategory] = await Promise.all([
+    resolveCity(tx, cityInput, options.cityCache),
+    options.roleMap ? Promise.resolve(options.roleMap) : ensureRoleCategories(tx),
+    resolveVehicleCategory(tx, vehicleModel, vehicleMake, payload.vehicleCategoryId, options.vehicleCategories)
+  ]);
 
-  const created = await tx.driver.create({
+  if (!city) {
+    const error = new Error('City is required');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const area = await resolveArea(tx, areaInput, city.id, options.areaCache);
+  if (!area) {
+    const error = new Error('Area / Stand is required');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const createdDriver = await tx.driver.create({
     data: {
       name,
       initials: buildInitials(name),
@@ -222,45 +288,79 @@ async function createDriverTx(tx, payload) {
       cityId: city.id,
       areaId: area.id,
       rating,
-      hidden,
-      contact: {
-        create: {
+      hidden
+    }
+  });
+
+  try {
+    const childWrites = [
+      tx.contact.create({
+        data: {
+          driverId: createdDriver.id,
           phone,
           whatsapp: whatsappRaw
         }
-      },
-      categories: {
-        create: categoryNames.map(catName => ({
+      }),
+      tx.driverCategory.createMany({
+        data: categoryNames.map(catName => ({
+          driverId: createdDriver.id,
           categoryId: roleMap.get(catName).id
         }))
-      },
-      ...(vehicleModel || vehicleMake
-        ? {
-            vehicles: {
-              create: {
-                make: vehicleMake,
-                model: vehicleModel,
-                regNumber,
-                vehicleCategoryId: vehicleCategory ? vehicleCategory.id : null
-              }
-            }
-          }
-        : {}),
-      ...(rating > 0
-        ? {
-            ratings: {
-              create: {
-                score: rating,
-                source: 'admin'
-              }
-            }
-          }
-        : {})
-    },
-    include: DRIVER_INCLUDE
-  });
+      })
+    ];
 
-  return created;
+    if (vehicleModel || vehicleMake) {
+      childWrites.push(
+        tx.vehicle.create({
+          data: {
+            driverId: createdDriver.id,
+            make: vehicleMake,
+            model: vehicleModel,
+            regNumber,
+            vehicleCategoryId: vehicleCategory ? vehicleCategory.id : null
+          }
+        })
+      );
+    }
+
+    if (rating > 0) {
+      childWrites.push(
+        tx.rating.create({
+          data: {
+            driverId: createdDriver.id,
+            adminId: options.adminId || null,
+            score: rating,
+            source: 'admin'
+          }
+        })
+      );
+    }
+
+    await Promise.all(childWrites);
+  } catch (childError) {
+    if (tx === prisma) {
+      await prisma.driver.delete({ where: { id: createdDriver.id } }).catch(() => {});
+    }
+    throw childError;
+  }
+
+  return {
+    ...createdDriver,
+    city,
+    area,
+    contact: { phone, whatsapp: whatsappRaw },
+    vehicles: vehicleModel || vehicleMake
+      ? [{
+          make: vehicleMake,
+          model: vehicleModel,
+          regNumber,
+          vehicleCategoryId: vehicleCategory ? vehicleCategory.id : null,
+          vehicleCategory: vehicleCategory || null
+        }]
+      : [],
+    categories: categoryNames.map(catName => ({ category: roleMap.get(catName) })),
+    ratings: rating > 0 ? [{ score: rating, userId: null, adminId: options.adminId || null }] : []
+  };
 }
 
 exports.listDrivers = async (req, res) => {
@@ -286,7 +386,8 @@ exports.listDrivers = async (req, res) => {
       prisma.driver.count()
     ]);
 
-    const drivers = records.map(mapDriverRecord);
+    const actor = { adminId: req.admin?.id };
+    const drivers = records.map(record => mapDriverRecord(record, actor));
     res.json({ count: drivers.length, total, drivers });
   } catch (error) {
     console.error('[Admin] listDrivers error:', error);
@@ -296,8 +397,14 @@ exports.listDrivers = async (req, res) => {
 
 exports.createDriver = async (req, res) => {
   try {
-    const created = await prisma.$transaction(tx => createDriverTx(tx, req.body || {}));
-    res.status(201).json(mapDriverRecord(created));
+    const payload = req.body || {};
+    const [roleMap, vehicleCategories] = await Promise.all([
+      ensureRoleCategories(prisma),
+      prisma.vehicleCategory.findMany()
+    ]);
+
+    const created = await createDriverTx(prisma, payload, { roleMap, vehicleCategories, adminId: req.admin?.id });
+    res.status(201).json(mapDriverRecord(created, { adminId: req.admin?.id }));
   } catch (error) {
     console.error('[Admin] createDriver error:', error);
     res.status(error.statusCode || 500).json({ error: error.message || 'Failed to create driver' });
@@ -376,14 +483,26 @@ exports.updateDriver = async (req, res) => {
           throw error;
         }
         const score = Math.round(numeric);
-        driverUpdate.rating = score;
 
-        await tx.rating.deleteMany({ where: { driverId: id, userId: null } });
-        if (score > 0) {
-          await tx.rating.create({
-            data: { driverId: id, userId: null, score, source: 'admin' }
-          });
+        if (req.admin?.id) {
+          if (score === 0) {
+            await tx.rating.deleteMany({ where: { driverId: id, adminId: req.admin.id } });
+          } else {
+            await tx.rating.upsert({
+              where: { driverId_adminId: { driverId: id, adminId: req.admin.id } },
+              update: { score, source: 'admin' },
+              create: { driverId: id, adminId: req.admin.id, score, source: 'admin' }
+            });
+          }
         }
+
+        const allRatings = await tx.rating.findMany({
+          where: { driverId: id, score: { gt: 0 } },
+          select: { score: true }
+        });
+        driverUpdate.rating = allRatings.length
+          ? Math.round((allRatings.reduce((sum, r) => sum + r.score, 0) / allRatings.length) * 10) / 10
+          : 0;
       }
 
       if (body.phone !== undefined || body.whatsapp !== undefined) {
@@ -464,9 +583,9 @@ exports.updateDriver = async (req, res) => {
         data: driverUpdate,
         include: DRIVER_INCLUDE
       });
-    });
+    }, { maxWait: 10000, timeout: 20000 });
 
-    res.json(mapDriverRecord(updated));
+    res.json(mapDriverRecord(updated, { adminId: req.admin?.id }));
   } catch (error) {
     console.error('[Admin] updateDriver error:', error);
     res.status(error.statusCode || 500).json({ error: error.message || 'Failed to update driver' });
@@ -496,6 +615,27 @@ exports.deleteDriver = async (req, res) => {
     res.status(500).json({ error: 'Failed to delete driver' });
   }
 };
+
+function normalizeRowKeys(row) {
+  const normalized = {};
+  for (const [key, value] of Object.entries(row || {})) {
+    const cleanKey = String(key).trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+    if (cleanKey && normalized[cleanKey] === undefined) {
+      normalized[cleanKey] = value;
+    }
+  }
+  return normalized;
+}
+
+function pickField(normRow, ...keys) {
+  for (const key of keys) {
+    const val = normRow[key];
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      return val;
+    }
+  }
+  return '';
+}
 
 exports.importDrivers = async (req, res) => {
   if (!req.file) {
@@ -539,33 +679,64 @@ exports.importDrivers = async (req, res) => {
       const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
       totalRows = rows.length;
 
-      candidates = rows.map(row => ({
-        name: row.Name || row.name || row['Driver Name'],
-        phone: row.Phone || row.phone || row.Mobile,
-        whatsapp: row.WhatsApp || row.whatsapp,
-        city: row.City || row.city,
-        area: row.Area || row.area || row.Stand,
-        categories: row.Categories || row.categories || row.Category,
-        vehicleMake: row['Vehicle Make'] || row.vehicleMake || row.Make,
-        vehicleModel: row['Vehicle Model'] || row.vehicleModel || row.Model,
-        rating: row.Rating || row.rating
-      }));
+      candidates = rows.map(row => {
+        const n = normalizeRowKeys(row);
+        return {
+          name: pickField(n, 'name', 'fullname', 'drivername', 'driver'),
+          phone: pickField(n, 'phone', 'phonenumber', 'mobile', 'mobilenumber', 'contact', 'contactnumber'),
+          whatsapp: pickField(n, 'whatsapp', 'whatsappnumber', 'wa'),
+          city: pickField(n, 'city', 'cityname', 'town'),
+          area: pickField(n, 'area', 'areaname', 'stand', 'areastand', 'standname', 'location'),
+          categories: pickField(n, 'categories', 'category', 'roles', 'role', 'type'),
+          vehicleMake: pickField(n, 'vehiclemake', 'make', 'brand'),
+          vehicleModel: pickField(n, 'vehiclemodel', 'model', 'vehicle', 'car', 'cartype'),
+          regNumber: pickField(n, 'regnumber', 'registration', 'registrationnumber', 'vehiclenumber', 'plate'),
+          rating: pickField(n, 'rating', 'stars', 'score')
+        };
+      });
     }
 
     const validCandidates = candidates.filter(row => cleanText(row.name) && cleanText(row.city) && cleanText(row.area));
+    if (!validCandidates.length) {
+      return res.status(422).json({
+        error: 'No valid driver rows found. Ensure columns include Name, City, and Area / Stand.'
+      });
+    }
 
-    const createdDrivers = await prisma.$transaction(async tx => {
-      const createdList = [];
-      for (const item of validCandidates) {
-        const created = await createDriverTx(tx, item);
-        createdList.push(mapDriverRecord(created));
-      }
-      return createdList;
-    });
+    const [roleMap, vehicleCategories, existingCities, existingAreas] = await Promise.all([
+      ensureRoleCategories(prisma),
+      prisma.vehicleCategory.findMany(),
+      prisma.city.findMany(),
+      prisma.area.findMany()
+    ]);
+
+    const cityCache = new Map(existingCities.map(c => [c.name.toLowerCase(), c]));
+    const areaCache = new Map(existingAreas.map(a => [a.cityId + ':' + a.name.toLowerCase(), a]));
+    const actor = { adminId: req.admin?.id };
+
+    const createdDrivers = [];
+    const errors = [];
+    const BATCH_SIZE = 5;
+
+    for (let i = 0; i < validCandidates.length; i += BATCH_SIZE) {
+      const batch = validCandidates.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map(item => createDriverTx(prisma, item, { roleMap, vehicleCategories, cityCache, areaCache, adminId: req.admin?.id }))
+      );
+      results.forEach((result, offset) => {
+        if (result.status === 'fulfilled') {
+          createdDrivers.push(mapDriverRecord(result.value, actor));
+        } else {
+          const failedName = cleanText(batch[offset]?.name) || ('Row ' + (i + offset + 1));
+          errors.push(failedName + ': ' + (result.reason?.message || 'Import failed'));
+        }
+      });
+    }
 
     res.status(201).json({
       imported: createdDrivers.length,
       skipped: Math.max(0, totalRows - createdDrivers.length),
+      errors: errors.slice(0, 10),
       drivers: createdDrivers,
       format: isPdf ? 'pdf' : 'spreadsheet'
     });

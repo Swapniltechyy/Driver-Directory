@@ -73,7 +73,28 @@ export default function DriverModal({ driver, selectedCategories = [], isOpen, o
             </div>
           </div>
           <div className="detail-row">
-            <span className="detail-label"><i className="fa-solid fa-star"></i> Rating</span>
+            <span className="detail-label"><i className="fa-solid fa-star"></i> Avg Rating</span>
+            <div className="detail-value modal-rating-stars">
+              {[1, 2, 3, 4, 5].map((star) => {
+                const avg = Number(driver.rating) || 0;
+                const full = avg >= star - 0.25;
+                const half = !full && avg >= star - 0.75;
+                return (
+                  <i
+                    key={star}
+                    className={`fa-solid ${half ? 'fa-star-half-stroke star-filled' : 'fa-star'} ${full || half ? 'star-filled' : 'star-empty'}`}
+                  ></i>
+                );
+              })}
+              <span className="modal-rating-score">
+                {Number(driver.rating) > 0
+                  ? `${Number(driver.rating).toFixed(1)}/5 (${driver.ratingCount || 1} rating${driver.ratingCount === 1 ? '' : 's'})`
+                  : 'Not rated yet'}
+              </span>
+            </div>
+          </div>
+          <div className="detail-row">
+            <span className="detail-label"><i className="fa-regular fa-star"></i> Your Rating</span>
             <div
               className="detail-value modal-rating-stars"
               onMouseLeave={() => setHoverRating(0)}
@@ -82,10 +103,10 @@ export default function DriverModal({ driver, selectedCategories = [], isOpen, o
                 <button
                   key={star}
                   type="button"
-                  className={`modal-star-btn ${star <= (hoverRating || Number(driver.rating) || 0) ? 'star-filled' : 'star-empty'}`}
+                  className={`modal-star-btn ${star <= (hoverRating || Number(driver.userRating) || 0) ? 'star-filled' : 'star-empty'}`}
                   onMouseEnter={() => setHoverRating(star)}
                   onClick={() => {
-                    const current = Number(driver.rating) || 0;
+                    const current = Number(driver.userRating) || 0;
                     const nextRating = current === star ? 0 : star;
                     if (onUpdateRating) onUpdateRating(driver.id, nextRating);
                     setHoverRating(0);
@@ -97,7 +118,7 @@ export default function DriverModal({ driver, selectedCategories = [], isOpen, o
                 </button>
               ))}
               <span className="modal-rating-score">
-                {driver.rating ? `${driver.rating}/5` : 'Not rated'}
+                {Number(driver.userRating) > 0 ? `${driver.userRating}/5` : 'Click to rate'}
               </span>
             </div>
           </div>

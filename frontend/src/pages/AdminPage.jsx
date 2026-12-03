@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { computeOptimisticRating } from '../utils/optimisticRating';
 import {
   createAdminDriver,
   deleteAdminDriver,
@@ -33,6 +34,13 @@ export default function AdminPage({ onLogout }) {
   const [status, setStatus] = useState('');
   const [errorStatus, setErrorStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loadingDrivers, setLoadingDrivers] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [importToast, setImportToast] = useState(null);
+  const [isPending, startTransition] = useTransition();
+  const loadSeqRef = useRef(0);
+  const ratingTimersRef = useRef(new Map());
+  const ratingSeqRef = useRef(new Map());
   const [totalRecords, setTotalRecords] = useState(0);
   const [editingId, setEditingId] = useState(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -72,20 +80,41 @@ export default function AdminPage({ onLogout }) {
   };
 
   const loadDrivers = async (query = search) => {
+    const seq = ++loadSeqRef.current;
+    if (drivers.length === 0) {
+      setLoadingDrivers(true);
+    } else {
+      setIsRefreshing(true);
+    }
     setErrorStatus('');
     try {
       const data = await fetchAdminDrivers(query);
-      setDrivers(data.drivers || []);
-      setTotalRecords(data.total ?? (data.drivers ? data.drivers.length : 0));
+      if (seq !== loadSeqRef.current) return;
+      startTransition(() => {
+        setDrivers(data.drivers || []);
+        setTotalRecords(data.total ?? (data.drivers ? data.drivers.length : 0));
+      });
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setErrorStatus(err.message || 'Failed to load driver records.');
-      setDrivers([]);
+      if (drivers.length === 0) setDrivers([]);
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setLoadingDrivers(false);
+        setIsRefreshing(false);
+      }
     }
   };
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      loadDrivers(search);
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
     loadReferenceData();
-    loadDrivers('');
   }, []);
 
   const visibleCount = drivers.length;
@@ -134,6 +163,7 @@ export default function AdminPage({ onLogout }) {
 
   const openCreate = () => {
     setEditingId(null);
+    setIsFormOpen(false);
     setForm(buildDefaultForm());
     setCurrentView('add-driver');
   };
@@ -169,14 +199,31 @@ export default function AdminPage({ onLogout }) {
     }
   };
 
-  const handleRating = async (driver, rating) => {
+  const handleRating = (driver, rating) => {
     setErrorStatus('');
-    try {
-      const updated = await updateAdminDriver(driver.id, { rating });
-      setDrivers(previous => previous.map(item => (item.id === driver.id ? updated : item)));
-    } catch (err) {
-      setErrorStatus(err.message || 'Failed to update rating.');
-    }
+    const optimistic = computeOptimisticRating(driver, rating);
+    setDrivers(previous => previous.map(item => (item.id === driver.id ? optimistic : item)));
+
+    const existingTimer = ratingTimersRef.current.get(driver.id);
+    if (existingTimer) clearTimeout(existingTimer);
+
+    const nextSeq = (ratingSeqRef.current.get(driver.id) || 0) + 1;
+    ratingSeqRef.current.set(driver.id, nextSeq);
+
+    const timer = setTimeout(async () => {
+      ratingTimersRef.current.delete(driver.id);
+      try {
+        const updated = await updateAdminDriver(driver.id, { rating });
+        if (ratingSeqRef.current.get(driver.id) !== nextSeq) return;
+        setDrivers(previous => previous.map(item => (item.id === driver.id ? updated : item)));
+      } catch (err) {
+        if (ratingSeqRef.current.get(driver.id) !== nextSeq) return;
+        setDrivers(previous => previous.map(item => (item.id === driver.id ? driver : item)));
+        setErrorStatus(err.message || 'Failed to update rating.');
+      }
+    }, 320);
+
+    ratingTimersRef.current.set(driver.id, timer);
   };
 
   const handleVisibility = async driver => {
@@ -204,19 +251,52 @@ export default function AdminPage({ onLogout }) {
     }
   };
 
+  useEffect(() => {
+    if (!importToast || importToast.phase === 'parsing') return;
+    const timer = setTimeout(() => setImportToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [importToast]);
+
   const handleImport = async event => {
     const file = event.target.files?.[0];
     if (!file) return;
+    const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
     setIsMobileMenuOpen(false);
     setBusy(true);
     setStatus('');
     setErrorStatus('');
+    setImportToast({
+      phase: 'parsing',
+      isPdf,
+      fileName: file.name,
+      title: isPdf ? 'Parsing PDF...' : 'Importing file...',
+      message: isPdf
+        ? 'Extracting driver rows from PDF and adding to Neon database'
+        : 'Reading spreadsheet rows and auto-adding drivers'
+    });
     try {
       const result = await importAdminDrivers(file);
-      setStatus(`${result.imported} records imported from ${result.format === 'pdf' ? 'PDF' : 'spreadsheet'}. ${result.skipped} rows skipped.`);
+      const errorNote = result.errors?.length ? ` Issues: ${result.errors.join('; ')}` : '';
+      const summary = `${result.imported} records imported from ${result.format === 'pdf' ? 'PDF' : 'spreadsheet'}. ${result.skipped} rows skipped.${errorNote}`;
+      setStatus(summary);
+      setImportToast({
+        phase: 'success',
+        isPdf,
+        fileName: file.name,
+        title: isPdf ? 'PDF Parsed & Imported' : 'Import Complete',
+        message: `${result.imported} driver${result.imported === 1 ? '' : 's'} added.${result.skipped ? ` ${result.skipped} skipped.` : ''}`
+      });
       await Promise.all([loadReferenceData(), loadDrivers('')]);
     } catch (error) {
-      setErrorStatus(error.message || 'Import failed.');
+      const msg = error.message || 'Import failed.';
+      setErrorStatus(msg);
+      setImportToast({
+        phase: 'error',
+        isPdf,
+        fileName: file.name,
+        title: isPdf ? 'PDF Parse Failed' : 'Import Failed',
+        message: msg
+      });
     } finally {
       event.target.value = '';
       setBusy(false);
@@ -249,7 +329,7 @@ export default function AdminPage({ onLogout }) {
         </div>
         <nav className={`sidebar-nav ${isMobileMenuOpen ? 'open' : ''}`}>
           <a href="#dashboard" className={currentView === 'directory' || currentView === 'dashboard' ? 'active' : ''} onClick={(e) => { e.preventDefault(); setCurrentView('directory'); setIsMobileMenuOpen(false); }}><i className="fa-solid fa-house"></i>Dashboard</a>
-          <a href="#add-driver" className={currentView === 'add-driver' ? 'active' : ''} onClick={(e) => { e.preventDefault(); setEditingId(null); setForm(buildDefaultForm()); setCurrentView('add-driver'); setIsMobileMenuOpen(false); }}><i className="fa-solid fa-user-plus"></i>Add Driver</a>
+          <a href="#add-driver" className={currentView === 'add-driver' ? 'active' : ''} onClick={(e) => { e.preventDefault(); openCreate(); setIsMobileMenuOpen(false); }}><i className="fa-solid fa-user-plus"></i>Add Driver</a>
           <label className="sidebar-action"><i className="fa-solid fa-cloud-arrow-up"></i>Import Data<input type="file" accept=".xlsx,.xls,.csv,.pdf" onChange={handleImport} disabled={busy} /></label>
           <button type="button" className="sidebar-mobile-logout" onClick={() => { setIsMobileMenuOpen(false); onLogout(); }}><i className="fa-solid fa-right-from-bracket"></i>Sign out</button>
         </nav>
@@ -284,6 +364,9 @@ export default function AdminPage({ onLogout }) {
           </p>
         )}
 
+        <datalist id="admin-cities-list">
+          {cities.map(city => <option key={city.id} value={city.name} />)}
+        </datalist>
         <datalist id="admin-areas-list">
           {cityAreas.map(area => <option key={area.id} value={area.name} />)}
         </datalist>
@@ -341,9 +424,6 @@ export default function AdminPage({ onLogout }) {
                     placeholder="Select or enter city"
                     required
                   />
-                  <datalist id="admin-cities-list">
-                    {cities.map(city => <option key={city.id} value={city.name} />)}
-                  </datalist>
                 </label>
                 <label>
                   Area / Stand
@@ -380,7 +460,7 @@ export default function AdminPage({ onLogout }) {
                 ))}
               </fieldset>
               <div className="admin-form-actions">
-                <button className="admin-cancel-button" type="button" onClick={() => setCurrentView('directory')}>
+                <button className="admin-cancel-button" type="button" onClick={cancelEdit}>
                   Cancel
                 </button>
                 <button className="admin-primary-button" type="submit" disabled={busy}>
@@ -422,9 +502,14 @@ export default function AdminPage({ onLogout }) {
               <div className="admin-records-toolbar">
                 <div><p className="login-eyebrow">Directory data</p><h2>Manage records</h2></div>
                 <div className="records-toolbar-actions">
+                  {(isRefreshing || isPending) && (
+                    <span className="sync-pill admin-sync-pill" role="status" aria-live="polite">
+                      <i className="fa-solid fa-circle-notch fa-spin"></i> Syncing
+                    </span>
+                  )}
                   <div className="admin-search">
                     <i className="fa-solid fa-magnifying-glass"></i>
-                    <input value={search} onChange={event => { setSearch(event.target.value); loadDrivers(event.target.value); }} placeholder="Search driver name..." />
+                    <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search driver name..." />
                   </div>
                   <button className="admin-fullscreen-button" type="button" onClick={() => setIsFullscreen(value => !value)} title={isFullscreen ? 'Exit full screen' : 'Full screen'}>
                     <i className={`fa-solid ${isFullscreen ? 'fa-compress' : 'fa-expand'}`}></i>
@@ -457,12 +542,29 @@ export default function AdminPage({ onLogout }) {
                         {driver.categories.map(role => <span key={role} className={`role-${role.toLowerCase()}`}>{role}</span>)}
                       </div>
                     </div>
-                    <div className="record-rating" title={`Rating: ${driver.rating || 0} / 5`}>
-                      {[1, 2, 3, 4, 5].map(star => (
-                        <button key={star} type="button" className={star <= (Number(driver.rating) || 0) ? 'star-filled' : 'star-empty'} onClick={() => handleRating(driver, Number(driver.rating) === star ? 0 : star)} title={`Mark as ${star} star${star > 1 ? 's' : ''}`} aria-label={`Rate ${star} star`}>
-                          <i className="fa-solid fa-star"></i>
-                        </button>
-                      ))}
+                    <div className="record-rating" title={`Avg: ${Number(driver.rating || 0).toFixed(1)}/5 (${driver.ratingCount || 0} ratings) | Your rating: ${driver.userRating || 0}/5`}>
+                      {[1, 2, 3, 4, 5].map(star => {
+                        const avg = Number(driver.rating) || 0;
+                        const full = avg >= star - 0.25;
+                        const half = !full && avg >= star - 0.75;
+                        return (
+                          <button
+                            key={star}
+                            type="button"
+                            className={full || half ? 'star-filled' : 'star-empty'}
+                            onClick={() => handleRating(driver, Number(driver.userRating) === star ? 0 : star)}
+                            title={`Rate ${star} star${star > 1 ? 's' : ''} (Avg: ${avg.toFixed(1)}/5)`}
+                            aria-label={`Rate ${star} star`}
+                          >
+                            <i className={`fa-solid ${half ? 'fa-star-half-stroke' : 'fa-star'}`}></i>
+                          </button>
+                        );
+                      })}
+                      <span className="record-rating-avg">
+                        {Number(driver.rating) > 0
+                          ? `${Number(driver.rating).toFixed(1)}${driver.ratingCount ? ` (${driver.ratingCount})` : ''}`
+                          : '?'}
+                      </span>
                     </div>
                     <div className="admin-record-actions">
                       <button type="button" onClick={() => beginEdit(driver)} title="Edit driver"><i className="fa-solid fa-pen"></i></button>
@@ -474,7 +576,18 @@ export default function AdminPage({ onLogout }) {
                     </div>
                   </article>
                 ))}
-                {!drivers.length && <div className="admin-empty">No records match this search.</div>}
+                {loadingDrivers && drivers.length === 0 && (
+                  <div className="db-loader-card" role="status" aria-live="polite">
+                    <div className="db-loader-spinner">
+                      <i className="fa-solid fa-circle-notch fa-spin"></i>
+                    </div>
+                    <div>
+                      <strong>Loading drivers from database...</strong>
+                      <span>Fetching records, ratings, and stand locations</span>
+                    </div>
+                  </div>
+                )}
+                {!loadingDrivers && !drivers.length && <div className="admin-empty">No records match this search.</div>}
               </div>
               {isFormOpen && (
                 <form className="admin-form admin-edit-popover" onSubmit={handleCreate}>
@@ -536,6 +649,43 @@ export default function AdminPage({ onLogout }) {
           </>
         )}
       </section>
+
+      {importToast && (
+        <div className={`import-toast import-toast-${importToast.phase}`} role="status" aria-live="polite">
+          <div className="import-toast-icon">
+            {importToast.phase === 'parsing' ? (
+              <i className={`fa-solid ${importToast.isPdf ? 'fa-file-pdf' : 'fa-file-excel'} fa-beat-fade`}></i>
+            ) : importToast.phase === 'success' ? (
+              <i className="fa-solid fa-circle-check"></i>
+            ) : (
+              <i className="fa-solid fa-triangle-exclamation"></i>
+            )}
+          </div>
+          <div className="import-toast-body">
+            <div className="import-toast-title">
+              <span>{importToast.title}</span>
+              {importToast.phase === 'parsing' && <i className="fa-solid fa-spinner fa-spin"></i>}
+            </div>
+            <p className="import-toast-msg">{importToast.message}</p>
+            <small className="import-toast-file">{importToast.fileName}</small>
+            {importToast.phase === 'parsing' && (
+              <div className="import-toast-progress" aria-hidden="true">
+                <div className="import-toast-progress-bar"></div>
+              </div>
+            )}
+          </div>
+          {importToast.phase !== 'parsing' && (
+            <button
+              type="button"
+              className="import-toast-close"
+              aria-label="Dismiss notification"
+              onClick={() => setImportToast(null)}
+            >
+              <i className="fa-solid fa-xmark"></i>
+            </button>
+          )}
+        </div>
+      )}
     </main>
   );
 }

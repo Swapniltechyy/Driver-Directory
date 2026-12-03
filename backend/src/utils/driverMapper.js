@@ -107,16 +107,37 @@ const DRIVER_INCLUDE = {
   },
   categories: {
     include: { category: true }
+  },
+  ratings: {
+    where: { score: { gt: 0 } },
+    select: { score: true, userId: true, adminId: true }
   }
 };
 
-function mapDriverRecord(driver) {
+function roundRating(value) {
+  return Math.round(value * 10) / 10;
+}
+
+function mapDriverRecord(driver, actor = {}) {
   const primaryVehicle = driver.vehicles && driver.vehicles.length > 0 ? driver.vehicles[0] : null;
   const roleOrder = { Owner: 1, Driver: 2, Vendor: 3 };
   const categories = (driver.categories || [])
     .map(item => item.category?.name)
     .filter(Boolean)
     .sort((a, b) => (roleOrder[a] || 99) - (roleOrder[b] || 99));
+
+  const ratingsList = (driver.ratings || []).filter(r => r && r.score > 0);
+  const ratingCount = ratingsList.length;
+  const avgRating = ratingCount > 0
+    ? roundRating(ratingsList.reduce((sum, r) => sum + r.score, 0) / ratingCount)
+    : roundRating(Number(driver.rating || 0));
+
+  let userRating = 0;
+  if (actor.userId) {
+    userRating = ratingsList.find(r => r.userId === actor.userId)?.score || 0;
+  } else if (actor.adminId) {
+    userRating = ratingsList.find(r => r.adminId === actor.adminId)?.score || 0;
+  }
 
   return {
     id: driver.id,
@@ -136,7 +157,9 @@ function mapDriverRecord(driver) {
     areaId: driver.areaId,
     areaName: driver.area?.name || '',
     categories,
-    rating: driver.rating,
+    rating: avgRating,
+    ratingCount,
+    userRating,
     hidden: Boolean(driver.hidden)
   };
 }

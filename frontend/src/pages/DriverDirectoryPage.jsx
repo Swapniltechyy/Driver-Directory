@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useTransition } from 'react';
+import { computeOptimisticRating } from '../utils/optimisticRating';
 import Header from '../components/Header';
 import SearchFilters from '../components/SearchFilters';
 import DriverCard from '../components/DriverCard';
@@ -24,10 +25,16 @@ export default function DriverDirectoryPage({ onLogout }) {
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
   const [sortOption, setSortOption] = useState('name-asc');
 
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [drivers, setDrivers] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [isPending, startTransition] = useTransition();
+  const loadSeqRef = useRef(0);
+  const ratingTimersRef = useRef(new Map());
+  const ratingSeqRef = useRef(new Map());
 
   const [selectedDriver, setSelectedDriver] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -63,28 +70,50 @@ export default function DriverDirectoryPage({ onLogout }) {
       .catch(err => setError(err.message || 'Failed to load area options'));
   }, [selectedCity]);
 
-  const loadDrivers = useCallback(async () => {
-    setLoading(true);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const loadDrivers = useCallback(async (overrideSearch) => {
+    const seq = ++loadSeqRef.current;
+    const activeSearch = overrideSearch !== undefined ? overrideSearch : debouncedSearch;
     setError('');
+    if (drivers.length === 0) {
+      setLoading(true);
+    } else {
+      setIsRefreshing(true);
+    }
     try {
       const data = await fetchDrivers({
-        searchQuery,
+        searchQuery: activeSearch,
         selectedCity,
         selectedArea,
         selectedCarCategory,
         selectedCategories,
         sortOption
       });
-      setDrivers(data.drivers || []);
-      setTotalCount(data.total ?? (data.drivers ? data.drivers.length : 0));
+      if (seq !== loadSeqRef.current) return;
+      startTransition(() => {
+        setDrivers(data.drivers || []);
+        setTotalCount(data.total ?? (data.drivers ? data.drivers.length : 0));
+      });
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(err.message || 'Failed to load drivers directory');
-      setDrivers([]);
-      setTotalCount(0);
+      if (drivers.length === 0) {
+        setDrivers([]);
+        setTotalCount(0);
+      }
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+        setIsRefreshing(false);
+      }
     }
-  }, [searchQuery, selectedCity, selectedArea, selectedCarCategory, selectedCategories, sortOption]);
+  }, [debouncedSearch, selectedCity, selectedArea, selectedCarCategory, selectedCategories, sortOption]);
 
   useEffect(() => {
     loadDrivers();
@@ -113,16 +142,38 @@ export default function DriverDirectoryPage({ onLogout }) {
     setIsModalOpen(true);
   };
 
-  const handleUpdateRating = async (driverId, newRating) => {
-    try {
-      const updated = await updateDriverRating(driverId, newRating);
-      setDrivers(prevDrivers =>
-        prevDrivers.map(d => d.id === driverId ? updated : d)
-      );
-      setSelectedDriver(prev => (prev && prev.id === driverId ? updated : prev));
-    } catch (err) {
-      setError(err.message || 'Failed to update driver rating');
+  const handleUpdateRating = (driverId, newRating) => {
+    const snapshot = drivers.find(d => d.id === driverId) || (selectedDriver?.id === driverId ? selectedDriver : null);
+    if (snapshot) {
+      const optimistic = computeOptimisticRating(snapshot, newRating);
+      setDrivers(prevDrivers => prevDrivers.map(d => (d.id === driverId ? optimistic : d)));
+      setSelectedDriver(prev => (prev && prev.id === driverId ? optimistic : prev));
     }
+
+    const existingTimer = ratingTimersRef.current.get(driverId);
+    if (existingTimer) clearTimeout(existingTimer);
+
+    const nextSeq = (ratingSeqRef.current.get(driverId) || 0) + 1;
+    ratingSeqRef.current.set(driverId, nextSeq);
+
+    const timer = setTimeout(async () => {
+      ratingTimersRef.current.delete(driverId);
+      try {
+        const updated = await updateDriverRating(driverId, newRating);
+        if (ratingSeqRef.current.get(driverId) !== nextSeq) return;
+        setDrivers(prevDrivers => prevDrivers.map(d => (d.id === driverId ? updated : d)));
+        setSelectedDriver(prev => (prev && prev.id === driverId ? updated : prev));
+      } catch (err) {
+        if (ratingSeqRef.current.get(driverId) !== nextSeq) return;
+        if (snapshot) {
+          setDrivers(prevDrivers => prevDrivers.map(d => (d.id === driverId ? snapshot : d)));
+          setSelectedDriver(prev => (prev && prev.id === driverId ? snapshot : prev));
+        }
+        setError(err.message || 'Failed to update driver rating');
+      }
+    }, 320);
+
+    ratingTimersRef.current.set(driverId, timer);
   };
 
   return (
@@ -145,7 +196,7 @@ export default function DriverDirectoryPage({ onLogout }) {
         onCategoryToggle={handleCategoryToggle}
         isPopoverOpen={isPopoverOpen}
         setIsPopoverOpen={setIsPopoverOpen}
-        onSearch={loadDrivers}
+        onSearch={() => { setDebouncedSearch(searchQuery); loadDrivers(searchQuery); }}
         onClear={handleClearFilters}
       />
 
@@ -166,6 +217,11 @@ export default function DriverDirectoryPage({ onLogout }) {
           </div>
         </div>
 
+        {(isRefreshing || isPending) && (
+          <span className="sync-pill" role="status" aria-live="polite">
+            <i className="fa-solid fa-circle-notch fa-spin"></i> Updating...
+          </span>
+        )}
         <div className="sort-wrapper">
           <select
             className="sort-select-btn"
@@ -180,10 +236,15 @@ export default function DriverDirectoryPage({ onLogout }) {
         </div>
       </section>
 
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: '40px', color: '#64748B' }}>
-          <i className="fa-solid fa-spinner fa-spin fa-2x"></i>
-          <p style={{ marginTop: '12px', fontWeight: '500' }}>Loading drivers directory...</p>
+      {loading && drivers.length === 0 ? (
+        <div className="db-loader-card" role="status" aria-live="polite">
+          <div className="db-loader-spinner">
+            <i className="fa-solid fa-circle-notch fa-spin"></i>
+          </div>
+          <div>
+            <strong>Loading drivers from database...</strong>
+            <span>Fetching verified drivers, stands, and ratings</span>
+          </div>
         </div>
       ) : drivers.length > 0 ? (
         <main className="driver-list" aria-live="polite">

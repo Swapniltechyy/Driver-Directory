@@ -53,7 +53,7 @@ exports.signup = async (req, res) => {
           }
         });
         return { admin: createdAdmin, session: createdSession };
-      });
+      }, { maxWait: 10000, timeout: 15000 });
 
       const token = signAdminToken(admin, session.id);
       return res.status(201).json({
@@ -90,7 +90,7 @@ exports.signup = async (req, res) => {
         }
       });
       return { user: createdUser, session: createdSession };
-    });
+    }, { maxWait: 10000, timeout: 15000 });
 
     const token = signUserToken(user, session.id);
     return res.status(201).json({
@@ -159,12 +159,30 @@ exports.login = async (req, res) => {
       where: { email: { equals: email, mode: 'insensitive' } }
     });
 
-    if (!user || !user.isActive) {
-      return res.status(401).json({ error: 'Invalid email or password' });
-    }
-
-    const passwordValid = await bcrypt.compare(password, user.passwordHash);
-    if (!passwordValid) {
+    const userValid = user && user.isActive && await bcrypt.compare(password, user.passwordHash);
+    if (!userValid) {
+      // Allow admin credentials on the normal sign-in page to open the user directory view
+      const admin = await prisma.admin.findFirst({
+        where: { email: { equals: email, mode: 'insensitive' } }
+      });
+      if (admin && admin.isActive && await bcrypt.compare(password, admin.passwordHash)) {
+        const adminSession = await prisma.adminSession.create({
+          data: {
+            adminId: admin.id,
+            expiresAt: computeExpiryDate()
+          }
+        });
+        const adminToken = signAdminToken(admin, adminSession.id);
+        return res.json({
+          token: adminToken,
+          user: {
+            id: admin.id,
+            email: admin.email,
+            name: admin.name,
+            role: 'admin'
+          }
+        });
+      }
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 

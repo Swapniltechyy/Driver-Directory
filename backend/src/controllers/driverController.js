@@ -61,7 +61,8 @@ exports.getDrivers = async (req, res) => {
       prisma.driver.count({ where: { hidden: false } })
     ]);
 
-    let drivers = records.map(mapDriverRecord);
+    const actor = { userId: req.user?.id, adminId: req.admin?.id };
+    let drivers = records.map(record => mapDriverRecord(record, actor));
 
     if (carCategory && carCategory !== 'all' && carCategory !== '') {
       drivers = drivers.filter(driver => matchesCarType(driver, carCategory));
@@ -94,7 +95,7 @@ exports.getDriverById = async (req, res) => {
       return res.status(404).json({ error: 'Driver not found' });
     }
 
-    res.json(mapDriverRecord(driver));
+    res.json(mapDriverRecord(driver, { userId: req.user?.id, adminId: req.admin?.id }));
   } catch (error) {
     console.error('[Drivers] getDriverById error:', error);
     res.status(500).json({ error: 'Failed to fetch driver details' });
@@ -122,55 +123,52 @@ exports.updateRating = async (req, res) => {
       return res.status(404).json({ error: 'Driver not found' });
     }
 
-    const updatedDriver = await prisma.$transaction(async tx => {
-      if (req.user) {
-        if (score === 0) {
-          await tx.rating.deleteMany({
-            where: { driverId, userId: req.user.id }
-          });
-        } else {
-          await tx.rating.upsert({
-            where: {
-              driverId_userId: { driverId, userId: req.user.id }
-            },
-            update: { score, source: 'user' },
-            create: { driverId, userId: req.user.id, score, source: 'user' }
-          });
-        }
-
-        const remainingRatings = await tx.rating.findMany({
-          where: { driverId, score: { gt: 0 } },
-          select: { score: true }
+    if (req.user) {
+      if (score === 0) {
+        await prisma.rating.deleteMany({
+          where: { driverId, userId: req.user.id }
         });
-
-        const avg = remainingRatings.length
-          ? Math.round(remainingRatings.reduce((sum, r) => sum + r.score, 0) / remainingRatings.length)
-          : 0;
-
-        return tx.driver.update({
-          where: { id: driverId },
-          data: { rating: avg },
-          include: DRIVER_INCLUDE
+      } else {
+        await prisma.rating.upsert({
+          where: {
+            driverId_userId: { driverId, userId: req.user.id }
+          },
+          update: { score, source: 'user' },
+          create: { driverId, userId: req.user.id, score, source: 'user' }
         });
       }
-
-      // Admin direct rating override
-      await tx.rating.deleteMany({
-        where: { driverId, userId: null }
-      });
-      if (score > 0) {
-        await tx.rating.create({
-          data: { driverId, userId: null, score, source: 'admin' }
+    } else if (req.admin) {
+      if (score === 0) {
+        await prisma.rating.deleteMany({
+          where: { driverId, adminId: req.admin.id }
+        });
+      } else {
+        await prisma.rating.upsert({
+          where: {
+            driverId_adminId: { driverId, adminId: req.admin.id }
+          },
+          update: { score, source: 'admin' },
+          create: { driverId, adminId: req.admin.id, score, source: 'admin' }
         });
       }
-      return tx.driver.update({
-        where: { id: driverId },
-        data: { rating: score },
-        include: DRIVER_INCLUDE
-      });
+    }
+
+    const remainingRatings = await prisma.rating.findMany({
+      where: { driverId, score: { gt: 0 } },
+      select: { score: true }
     });
 
-    res.json(mapDriverRecord(updatedDriver));
+    const avg = remainingRatings.length
+      ? Math.round((remainingRatings.reduce((sum, r) => sum + r.score, 0) / remainingRatings.length) * 10) / 10
+      : 0;
+
+    const updatedDriver = await prisma.driver.update({
+      where: { id: driverId },
+      data: { rating: avg },
+      include: DRIVER_INCLUDE
+    });
+
+    res.json(mapDriverRecord(updatedDriver, { userId: req.user?.id, adminId: req.admin?.id }));
   } catch (error) {
     console.error('[Drivers] updateRating error:', error);
     res.status(500).json({ error: 'Failed to update driver rating' });

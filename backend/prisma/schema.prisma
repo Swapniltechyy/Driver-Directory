@@ -32,6 +32,7 @@ model Admin {
   createdAt    DateTime       @default(now()) @map("created_at")
   updatedAt    DateTime       @updatedAt @map("updated_at")
   sessions     AdminSession[]
+  ratings      Rating[]
 
   @@map("admins")
 }
@@ -122,7 +123,7 @@ model Driver {
   avatarColor String   @default("#0369A1") @map("avatar_color") @db.VarChar(20)
   cityId      Int      @map("city_id")
   areaId      Int      @map("area_id")
-  rating      Int      @default(0)
+  rating      Float    @default(0)
   hidden      Boolean  @default(false)
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
@@ -190,6 +191,7 @@ model Rating {
   id        Int      @id @default(autoincrement())
   driverId  Int      @map("driver_id")
   userId    Int?     @map("user_id")
+  adminId   Int?     @map("admin_id")
   score     Int
   source    String   @default("user") @db.VarChar(20)
   createdAt DateTime @default(now()) @map("created_at")
@@ -197,8 +199,10 @@ model Rating {
 
   driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
   user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  admin  Admin? @relation(fields: [adminId], references: [id], onDelete: SetNull)
 
   @@unique([driverId, userId])
+  @@unique([driverId, adminId])
   @@index([driverId])
   @@map("ratings")
 }

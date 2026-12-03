@@ -13,7 +13,17 @@
   "engines": {
     "node": ">=18.0.0"
   },
-  "keywords": ["react", "jsx", "node", "express", "driver-directory"],
+  "keywords": [
+    "react",
+    "jsx",
+    "node",
+    "express",
+    "driver-directory"
+  ],
   "author": "Travel & Tourism Team",
-  "license": "ISC"
+  "license": "ISC",
+  "dependencies": {
+    "@neon/config": "^1.14.16",
+    "@neon/env": "^2.1.19"
+  }
 }

@@ -67,6 +67,7 @@ function directoryRequest(path, options = {}) {
         window.location.assign('/admin');
       } else {
         clearUserToken();
+        clearAdminToken();
         window.location.assign('/');
       }
     },
@@ -98,6 +99,7 @@ export async function loginUser(email, password, role = 'user') {
   }
   const data = await response.json();
   if (data.user?.role === 'admin') {
+    clearUserToken();
     localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
   } else {
     localStorage.setItem(USER_TOKEN_KEY, data.token);

@@ -53,20 +53,33 @@ export default function App() {
         return;
       }
 
-      const token = getUserToken();
-      if (!token) {
-        if (active) setCheckingAuth(false);
+      const userToken = getUserToken();
+      if (userToken) {
+        try {
+          await fetchCurrentUser();
+          if (active) setIsAuthenticated(true);
+          if (active) setCheckingAuth(false);
+          return;
+        } catch {
+          clearUserToken();
+        }
+      }
+
+      const adminToken = getAdminToken();
+      if (adminToken) {
+        try {
+          await fetchCurrentAdmin();
+          if (active) setIsAuthenticated(true);
+        } catch {
+          clearAdminToken();
+          if (active) setIsAuthenticated(false);
+        } finally {
+          if (active) setCheckingAuth(false);
+        }
         return;
       }
-      try {
-        await fetchCurrentUser();
-        if (active) setIsAuthenticated(true);
-      } catch {
-        clearUserToken();
-        if (active) setIsAuthenticated(false);
-      } finally {
-        if (active) setCheckingAuth(false);
-      }
+
+      if (active) setCheckingAuth(false);
     }
 
     verifySession();
@@ -107,7 +120,8 @@ export default function App() {
   return (
     <DriverDirectoryPage
       onLogout={async () => {
-        await logoutUser();
+        if (getUserToken()) await logoutUser();
+        else if (getAdminToken()) await logoutAdmin();
         setIsAuthenticated(false);
       }}
     />

@@ -34,13 +34,23 @@ export default function DriverCard({ driver, selectedCategories = [], onSelectDr
             <span className="driver-vehicle-model"> | {driver.vehicleModel}</span>
           )}
         </h3>
-        <div className="driver-rating-stars" aria-label={`${driver.rating != null ? driver.rating : 5} out of 5 stars`}>
-          {[1, 2, 3, 4, 5].map((star) => (
-            <i
-              key={star}
-              className={`fa-solid fa-star ${star <= (driver.rating != null ? Number(driver.rating) : 5) ? 'star-filled' : 'star-empty'}`}
-            ></i>
-          ))}
+        <div className="driver-rating-stars" aria-label={`${Number(driver.rating || 0).toFixed(1)} out of 5 stars`}>
+          {[1, 2, 3, 4, 5].map((star) => {
+            const avg = Number(driver.rating) || 0;
+            const full = avg >= star - 0.25;
+            const half = !full && avg >= star - 0.75;
+            return (
+              <i
+                key={star}
+                className={`fa-solid ${half ? 'fa-star-half-stroke star-filled' : 'fa-star'} ${full || half ? 'star-filled' : 'star-empty'}`}
+              ></i>
+            );
+          })}
+          <span className="rating-avg-text">
+            {Number(driver.rating) > 0
+              ? `${Number(driver.rating).toFixed(1)}${driver.ratingCount ? ` (${driver.ratingCount})` : ''}`
+              : 'No ratings'}
+          </span>
         </div>
       </div>
 
