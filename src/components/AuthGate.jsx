@@ -144,13 +144,6 @@ export function AuthGate({ mode = 'user', onAuthSuccess, onBackToDirectory }) {
           </button>
         </form>
 
-        {isAdminMode && (
-          <div className="detail-item auth-demo-box">
-            <span>Demo Admin Credentials</span>
-            <strong>admin (or admin@planmytour.com) / admin123</strong>
-          </div>
-        )}
-
         {isAdminMode && onBackToDirectory && (
           <button
             type="button"
