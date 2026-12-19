@@ -94,7 +94,7 @@ export function ImportDataPanel({ onImportRecords, onCancel }) {
 
       {/* Expected columns reference matching Image 5 */}
       <div className="detail-item">
-        <span>Supported Excel Column Headers (Image 5 Format)</span>
+        <span>Supported Excel Column Headers</span>
         <div className="column-chip-list" style={{ marginTop: 8 }}>
           {EXCEL_HEADERS.map((header) => (
             <span key={header} className="column-chip">

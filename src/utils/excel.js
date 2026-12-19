@@ -99,8 +99,8 @@ export async function parseSpreadsheetFile(file) {
   const parsedRecords = [];
 
   rows.forEach((row, index) => {
-    const cityRaw = getColumnValue(row, ['PLACE / CITY', 'PLACE', 'CITY']);
-    const areaRaw = getColumnValue(row, ['STAND NAME / AREA', 'AREA / STAND', 'STAND NAME', 'AREA', 'STAND']);
+    const cityRaw = getColumnValue(row, ['CITY', 'PLACE / CITY', 'PLACE']);
+    const areaRaw = getColumnValue(row, ['AREA / STAND', 'STAND NAME / AREA', 'STAND NAME', 'AREA', 'STAND']);
     const vehicleRaw = getColumnValue(row, ['VEHICLE CATEGORY', 'CAR CATEGORY', 'VEHICLE MODEL', 'VEHICLE']);
     const plateRaw = getColumnValue(row, ['NUMBER PLATE', 'PLATE TYPE', 'PLATE']);
     const vehicleNoRaw = getColumnValue(row, ['VEHICLE NUMBER', 'REG NO', 'REGISTRATION']);
@@ -163,8 +163,8 @@ export async function parseSpreadsheetFile(file) {
 
 function mapDriverToExcelRow(driver) {
   return {
-    'PLACE / CITY': (driver.city || '').toUpperCase(),
-    'STAND NAME / AREA': (driver.area || '').toUpperCase(),
+    CITY: (driver.city || '').toUpperCase(),
+    'AREA / STAND': (driver.area || '').toUpperCase(),
     'VEHICLE CATEGORY': (driver.vehicles || []).join('\n').toUpperCase(),
     'NUMBER PLATE': (driver.numberPlate || 'COMMERCIAL').toUpperCase(),
     'VEHICLE NUMBER': driver.vehicleNumber || 'N',
@@ -214,8 +214,8 @@ export function exportDriversToCSV(drivers, filename = 'drivers-contact-director
 export function downloadExcelTemplate() {
   const sample = [
     {
-      'PLACE / CITY': 'SILIGURI',
-      'STAND NAME / AREA': 'NJP',
+      CITY: 'SILIGURI',
+      'AREA / STAND': 'NJP',
       'VEHICLE CATEGORY': 'SWIFT DZIRE',
       'NUMBER PLATE': 'COMMERCIAL',
       'VEHICLE NUMBER': 'WB76C1768',
@@ -226,8 +226,8 @@ export function downloadExcelTemplate() {
       'DRIVER BEHAVIOR': 'GOOD',
     },
     {
-      'PLACE / CITY': 'MATIGARA',
-      'STAND NAME / AREA': 'KHAPRAIL MORE',
+      CITY: 'MATIGARA',
+      'AREA / STAND': 'KHAPRAIL MORE',
       'VEHICLE CATEGORY': 'DZIRE\nINNOVA\nCRYSTA',
       'NUMBER PLATE': 'COMMERCIAL',
       'VEHICLE NUMBER': 'N',

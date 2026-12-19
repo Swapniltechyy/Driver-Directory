@@ -24,8 +24,8 @@ export const QUALITY_LEVELS = ['GOOD', 'MEDIUM', 'POOR', 'UNKNOWN'];
 export const BEHAVIOR_LEVELS = ['GOOD', 'AVERAGE', 'BAD', 'UNKNOWN'];
 
 export const EXCEL_HEADERS = [
-  'PLACE / CITY',
-  'STAND NAME / AREA',
+  'CITY',
+  'AREA / STAND',
   'VEHICLE CATEGORY',
   'NUMBER PLATE',
   'VEHICLE NUMBER',
