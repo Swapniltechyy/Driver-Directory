@@ -19,6 +19,17 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Please enter both email/username and password.' });
     }
 
+    if (!process.env.DATABASE_URL) {
+      return res.status(500).json({
+        error: 'DATABASE_URL is missing in Vercel Environment Variables. Add it and redeploy.',
+      });
+    }
+    if (!process.env.JWT_SECRET) {
+      return res.status(500).json({
+        error: 'JWT_SECRET is missing in Vercel Environment Variables. Add it and redeploy.',
+      });
+    }
+
     const sql = getSql();
     const rows = await sql`
       SELECT id, name, email, username, password_hash, role
@@ -53,6 +64,8 @@ export default async function handler(req, res) {
     });
   } catch (err) {
     console.error('Login error:', err);
-    return res.status(500).json({ error: 'Server error during sign in.' });
+    return res.status(500).json({
+      error: `Server error during sign in: ${err?.code || err?.message || 'Unknown error'}`,
+    });
   }
 }

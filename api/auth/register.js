@@ -25,6 +25,17 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Password must be at least 6 characters.' });
     }
 
+    if (!process.env.DATABASE_URL) {
+      return res.status(500).json({
+        error: 'DATABASE_URL is missing in Vercel Environment Variables. Add it and redeploy.',
+      });
+    }
+    if (!process.env.JWT_SECRET) {
+      return res.status(500).json({
+        error: 'JWT_SECRET is missing in Vercel Environment Variables. Add it and redeploy.',
+      });
+    }
+
     const sql = getSql();
     const existing = await sql`
       SELECT id FROM users WHERE LOWER(email) = ${email} LIMIT 1
@@ -56,6 +67,18 @@ export default async function handler(req, res) {
     });
   } catch (err) {
     console.error('Register error:', err);
-    return res.status(500).json({ error: 'Server error during sign up.' });
+    if (String(err?.message || '').includes('DATABASE_URL')) {
+      return res.status(500).json({
+        error: 'DATABASE_URL is missing in Vercel Environment Variables. Add it and redeploy.',
+      });
+    }
+    if (String(err?.message || '').includes('JWT_SECRET')) {
+      return res.status(500).json({
+        error: 'JWT_SECRET is missing in Vercel Environment Variables. Add it and redeploy.',
+      });
+    }
+    return res.status(500).json({
+      error: `Server error during sign up: ${err?.code || err?.message || 'Unknown error'}`,
+    });
   }
 }
