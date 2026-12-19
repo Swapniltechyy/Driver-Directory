@@ -1,5 +1,5 @@
-import { getSql, mapDriverRow } from '../../_lib/db.js';
-import { requireAdmin, setCors } from '../../_lib/auth.js';
+import { getSql, mapDriverRow } from '../_lib/db.js';
+import { requireAdmin, setCors } from '../_lib/auth.js';
 
 export default async function handler(req, res) {
   setCors(res);
