@@ -212,6 +212,7 @@ export function ImportDataPanel({ onImportRecords, onCancel }) {
                   <th>Car Category</th>
                   <th>Number Plate</th>
                   <th>Phone(s)</th>
+                  <th>WhatsApp</th>
                   <th>Category</th>
                   <th>Quality / Behavior</th>
                 </tr>
@@ -232,6 +233,7 @@ export function ImportDataPanel({ onImportRecords, onCancel }) {
                       {row.vehicleNumber ? ` (${row.vehicleNumber})` : ''}
                     </td>
                     <td>{(row.phones || []).join(', ') || '—'}</td>
+                    <td>{row.whatsapp || '—'}</td>
                     <td>{(row.categories || []).join(', ')}</td>
                     <td>
                       {row.vehicleQuality} / {row.driverBehavior}

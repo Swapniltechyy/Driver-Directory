@@ -99,15 +99,15 @@ export async function parseSpreadsheetFile(file) {
   const parsedRecords = [];
 
   rows.forEach((row, index) => {
-    const cityRaw = getColumnValue(row, ['CITY', 'PLACE / CITY', 'PLACE']);
-    const areaRaw = getColumnValue(row, ['AREA / STAND', 'STAND NAME / AREA', 'STAND NAME', 'AREA', 'STAND']);
+    const cityRaw = getColumnValue(row, ['PLACE / CITY', 'CITY', 'PLACE']);
+    const areaRaw = getColumnValue(row, ['STAND NAME / AREA', 'AREA / STAND', 'STAND NAME', 'AREA', 'STAND']);
     const vehicleRaw = getColumnValue(row, ['VEHICLE CATEGORY', 'CAR CATEGORY', 'VEHICLE MODEL', 'VEHICLE']);
     const plateRaw = getColumnValue(row, ['NUMBER PLATE', 'PLATE TYPE', 'PLATE']);
     const vehicleNoRaw = getColumnValue(row, ['VEHICLE NUMBER', 'REG NO', 'REGISTRATION']);
     const categoryRaw = getColumnValue(row, ['CONTACT CATEGORY', 'CATEGORY', 'ROLE']);
     const nameRaw = getColumnValue(row, ['CONTACT NAME', 'FULL NAME', 'DRIVER NAME', 'NAME']);
-    const phoneRaw = getColumnValue(row, ['CONTACT NUMBER', 'PHONE NUMBER', 'PHONE', 'MOBILE', 'NUMBER']);
     const whatsappRaw = getColumnValue(row, ['WHATSAPP NUMBER', 'WHATSAPP']);
+    const phoneRaw = getColumnValue(row, ['CONTACT NUMBER', 'PHONE NUMBER', 'PHONE', 'MOBILE']);
     const qualityRaw = getColumnValue(row, ['VEHICLE QUALITY', 'QUALITY']);
     const behaviorRaw = getColumnValue(row, ['DRIVER BEHAVIOR', 'BEHAVIOR', 'BEHAVIOUR']);
 
@@ -163,13 +163,14 @@ export async function parseSpreadsheetFile(file) {
 
 function mapDriverToExcelRow(driver) {
   return {
-    CITY: (driver.city || '').toUpperCase(),
-    'AREA / STAND': (driver.area || '').toUpperCase(),
+    'PLACE / CITY': (driver.city || '').toUpperCase(),
+    'STAND NAME / AREA': (driver.area || '').toUpperCase(),
     'VEHICLE CATEGORY': (driver.vehicles || []).join('\n').toUpperCase(),
     'NUMBER PLATE': (driver.numberPlate || 'COMMERCIAL').toUpperCase(),
     'VEHICLE NUMBER': driver.vehicleNumber || 'N',
     'CONTACT CATEGORY': (driver.categories || []).join(', ').toUpperCase(),
     'CONTACT NAME': (driver.name || 'N').toUpperCase(),
+    'WHATSAPP NUMBER': driver.whatsapp || driver.phones?.[0] || '',
     'CONTACT NUMBER': (driver.phones || []).join('\n'),
     'VEHICLE QUALITY': (driver.vehicleQuality || 'UNKNOWN').toUpperCase(),
     'DRIVER BEHAVIOR': (driver.driverBehavior || 'UNKNOWN').toUpperCase(),
@@ -187,6 +188,7 @@ export function exportDriversToExcel(drivers, filename = 'drivers-contact-direct
     { wch: 16 },
     { wch: 18 },
     { wch: 22 },
+    { wch: 18 },
     { wch: 18 },
     { wch: 16 },
     { wch: 16 },
@@ -212,34 +214,21 @@ export function exportDriversToCSV(drivers, filename = 'drivers-contact-director
 }
 
 export function downloadExcelTemplate() {
-  const sample = [
-    {
-      CITY: 'SILIGURI',
-      'AREA / STAND': 'NJP',
-      'VEHICLE CATEGORY': 'SWIFT DZIRE',
-      'NUMBER PLATE': 'COMMERCIAL',
-      'VEHICLE NUMBER': 'WB76C1768',
-      'CONTACT CATEGORY': 'OWNER',
-      'CONTACT NAME': 'GANESH MANDAL',
-      'CONTACT NUMBER': '9832500507',
-      'VEHICLE QUALITY': 'GOOD',
-      'DRIVER BEHAVIOR': 'GOOD',
-    },
-    {
-      CITY: 'MATIGARA',
-      'AREA / STAND': 'KHAPRAIL MORE',
-      'VEHICLE CATEGORY': 'DZIRE\nINNOVA\nCRYSTA',
-      'NUMBER PLATE': 'COMMERCIAL',
-      'VEHICLE NUMBER': 'N',
-      'CONTACT CATEGORY': 'OWNER',
-      'CONTACT NAME': 'BIPUL ROY',
-      'CONTACT NUMBER': '832698060\n933442873',
-      'VEHICLE QUALITY': 'GOOD',
-      'DRIVER BEHAVIOR': 'UNKNOWN',
-    },
+  // Clean headers-only template — zero pre-filled sample rows
+  const worksheet = XLSX.utils.aoa_to_sheet([EXCEL_HEADERS]);
+  worksheet['!cols'] = [
+    { wch: 16 },
+    { wch: 24 },
+    { wch: 22 },
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 20 },
+    { wch: 20 },
+    { wch: 20 },
+    { wch: 20 },
+    { wch: 18 },
+    { wch: 18 },
   ];
-  const worksheet = XLSX.utils.json_to_sheet(sample, { header: EXCEL_HEADERS });
-  worksheet['!cols'] = EXCEL_HEADERS.map(() => ({ wch: 20 }));
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Template');
   XLSX.writeFile(workbook, 'drivers-contact-template.xlsx');
