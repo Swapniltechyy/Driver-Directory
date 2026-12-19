@@ -31,20 +31,18 @@ export default async function handler(req, res) {
     }
 
     const sql = getSql();
+    const targetRole = requireAdminRole ? 'admin' : 'user';
     const rows = await sql`
       SELECT id, name, email, username, password_hash, role
       FROM users
-      WHERE LOWER(email) = ${identifier} OR LOWER(COALESCE(username, '')) = ${identifier}
+      WHERE role = ${targetRole}
+        AND (LOWER(email) = ${identifier} OR LOWER(COALESCE(username, '')) = ${identifier})
       LIMIT 1
     `;
 
     const user = rows[0];
     if (!user) {
       return res.status(401).json({ error: 'Invalid credentials.' });
-    }
-
-    if (requireAdminRole && user.role !== 'admin') {
-      return res.status(403).json({ error: 'This account does not have admin access.' });
     }
 
     const validPassword = await bcrypt.compare(password, user.password_hash);

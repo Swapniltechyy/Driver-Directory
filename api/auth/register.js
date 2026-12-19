@@ -38,7 +38,7 @@ export default async function handler(req, res) {
 
     const sql = getSql();
     const existing = await sql`
-      SELECT id FROM users WHERE LOWER(email) = ${email} LIMIT 1
+      SELECT id FROM users WHERE LOWER(email) = ${email} AND role = 'user' LIMIT 1
     `;
     if (existing.length > 0) {
       return res.status(409).json({ error: 'An account with this email already exists.' });
