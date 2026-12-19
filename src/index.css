@@ -1812,3 +1812,35 @@ select.control {
   font-size: 0.8rem;
   color: var(--black);
 }
+
+/* ==================== SIGN OUT ICON BUTTON (User Navbar) ==================== */
+.signout-icon-btn {
+  width: 34px;
+  height: 34px;
+  padding: 2px;
+  border-radius: var(--radius-full);
+  background: var(--white);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s ease;
+}
+
+.signout-icon-btn:hover {
+  transform: scale(1.08);
+}
+
+.signout-icon-img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  display: block;
+}
+
+@media (max-width: 720px) {
+  .user-nav-actions {
+    top: 10px;
+    right: 12px;
+    transform: none;
+  }
+}

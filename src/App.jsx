@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Phone, LogOut } from 'lucide-react';
+import { Phone } from 'lucide-react';
 import { PublicDirectory } from './components/PublicDirectory';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AuthGate } from './components/AuthGate';
@@ -186,10 +186,12 @@ export default function App() {
           <div className="nav-actions user-nav-actions">
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="signout-icon-btn"
               onClick={handleSignOut}
+              aria-label="Sign out"
+              title="Sign out"
             >
-              <LogOut size={14} /> Sign out
+              <img src="/signout.jpg" alt="Sign out" className="signout-icon-img" />
             </button>
           </div>
         </div>
