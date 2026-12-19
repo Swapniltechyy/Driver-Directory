@@ -108,6 +108,24 @@ export async function loginUser({ email, password }) {
   }
 }
 
+export async function registerUser({ name, email, password }) {
+  try {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, email, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.error || 'Failed to create account.' };
+    }
+    saveAuth(data.token, data.session);
+    return { ok: true, session: data.session };
+  } catch {
+    return { ok: false, error: 'Unable to reach server. Please try again.' };
+  }
+}
+
 export function logout() {
   saveAuth(null, null);
 }

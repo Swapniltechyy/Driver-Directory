@@ -1,17 +1,21 @@
 import React, { useState } from 'react';
 import {
   LogIn,
+  UserPlus,
   Lock,
   Mail,
+  User,
   Eye,
   EyeOff,
   Shield,
   ArrowLeft,
 } from 'lucide-react';
-import { loginAdmin, loginUser } from '../utils/auth';
+import { loginAdmin, loginUser, registerUser } from '../utils/auth';
 
 export function AuthGate({ mode = 'user', onAuthSuccess, onBackToDirectory }) {
   const isAdminMode = mode === 'admin';
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [name, setName] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -26,6 +30,16 @@ export function AuthGate({ mode = 'user', onAuthSuccess, onBackToDirectory }) {
     try {
       if (isAdminMode) {
         const result = await loginAdmin({ identifier, password });
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        onAuthSuccess(result.session);
+        return;
+      }
+
+      if (isSignUp) {
+        const result = await registerUser({ name, email: identifier, password });
         if (!result.ok) {
           setError(result.error);
           return;
@@ -64,7 +78,9 @@ export function AuthGate({ mode = 'user', onAuthSuccess, onBackToDirectory }) {
             <p>
               {isAdminMode
                 ? 'Authorized administrators only. Manage records and Excel imports.'
-                : 'Sign in to access the Driver Directory.'}
+                : isSignUp
+                  ? 'Create an account to access the Driver Directory.'
+                  : 'Sign in to access the Driver Directory.'}
             </p>
           </div>
         </div>
@@ -76,6 +92,28 @@ export function AuthGate({ mode = 'user', onAuthSuccess, onBackToDirectory }) {
         )}
 
         <form className="auth-form" onSubmit={handleSubmit}>
+          {!isAdminMode && isSignUp && (
+            <div className="form-group">
+              <label className="form-label" htmlFor="auth-name">
+                Full Name
+              </label>
+              <div className="input-with-icon">
+                <span className="input-icon">
+                  <User size={16} />
+                </span>
+                <input
+                  id="auth-name"
+                  className="control has-icon"
+                  type="text"
+                  placeholder="Enter your full name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+          )}
+
           <div className="form-group">
             <label className="form-label" htmlFor="auth-identifier">
               {isAdminMode ? 'Admin Username or Email' : 'Email Address'}
@@ -110,7 +148,7 @@ export function AuthGate({ mode = 'user', onAuthSuccess, onBackToDirectory }) {
                 className="control has-icon"
                 style={{ paddingRight: 42 }}
                 type={showPassword ? 'text' : 'password'}
-                placeholder="Enter password"
+                placeholder={isSignUp ? 'Minimum 6 characters' : 'Enter password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -136,12 +174,38 @@ export function AuthGate({ mode = 'user', onAuthSuccess, onBackToDirectory }) {
               <>
                 <Shield size={16} /> {submitting ? 'Signing in...' : 'Sign In to Admin Panel'}
               </>
+            ) : isSignUp ? (
+              <>
+                <UserPlus size={16} /> {submitting ? 'Creating account...' : 'Create Account'}
+              </>
             ) : (
               <>
                 <LogIn size={16} /> {submitting ? 'Signing in...' : 'Sign In'}
               </>
             )}
           </button>
+
+          {!isAdminMode && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ height: 42 }}
+              onClick={() => {
+                setIsSignUp((prev) => !prev);
+                setError('');
+              }}
+            >
+              {isSignUp ? (
+                <>
+                  <ArrowLeft size={15} /> Back to Sign In
+                </>
+              ) : (
+                <>
+                  <UserPlus size={15} /> Sign Up
+                </>
+              )}
+            </button>
+          )}
         </form>
 
         {isAdminMode && onBackToDirectory && (
