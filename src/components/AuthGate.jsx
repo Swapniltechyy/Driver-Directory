@@ -74,7 +74,6 @@ export function AuthGate({ mode = 'user', onAuthSuccess, onBackToDirectory }) {
                 'DRIVER DIRECTORY'
               )}
             </span>
-            {isAdminMode && <h1>Admin Sign In</h1>}
             <p>
               {isAdminMode
                 ? 'Authorized administrators only. Manage records and Excel imports.'
