@@ -14,7 +14,6 @@ import {
   Search,
   Edit3,
   Trash2,
-  RotateCcw,
   Menu,
   Download,
   X,
@@ -27,12 +26,14 @@ import { exportDriversToExcel, exportDriversToCSV } from '../utils/excel';
 
 export function AdminDashboard({
   drivers,
+  customVehicles = [],
+  onAddCustomVehicle,
   onSaveDriver,
   onDeleteDriver,
   onImportRecords,
-  onResetSampleData,
   onBackToDirectory,
   onSignOut,
+  error: loadError,
 }) {
   const [activeTab, setActiveTab] = useState('dashboard'); // dashboard | add | import | export
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -95,36 +96,49 @@ export function AdminDashboard({
     setActiveTab('add');
   };
 
-  const handleFormSave = (record) => {
-    onSaveDriver(record);
-    showToast(
-      editingDriver
-        ? `Updated "${record.name}" successfully.`
-        : `Added "${record.name}" to directory.`
-    );
-    setEditingDriver(null);
-    setActiveTab('dashboard');
+  const handleFormSave = async (record) => {
+    try {
+      await onSaveDriver(record);
+      showToast(
+        editingDriver
+          ? `Updated "${record.name}" successfully.`
+          : `Added "${record.name}" to directory.`
+      );
+      setEditingDriver(null);
+      setActiveTab('dashboard');
+    } catch (err) {
+      showToast(err.message || 'Failed to save driver record.');
+    }
   };
 
-  const handleImport = (records, mode) => {
-    onImportRecords(records, mode);
-    showToast(
-      mode === 'replace'
-        ? `Replaced directory with ${records.length} imported records.`
-        : `Imported ${records.length} records into directory.`
-    );
-    setActiveTab('dashboard');
+  const handleImport = async (records, mode) => {
+    try {
+      await onImportRecords(records, mode);
+      showToast(
+        mode === 'replace'
+          ? `Replaced directory with ${records.length} imported records.`
+          : `Imported ${records.length} records into directory.`
+      );
+      setActiveTab('dashboard');
+    } catch (err) {
+      showToast(err.message || 'Failed to import records.');
+    }
   };
 
   const handleDelete = (driver) => {
     setPendingDelete(driver);
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!pendingDelete) return;
-    onDeleteDriver(pendingDelete.id);
-    showToast(`Deleted "${pendingDelete.name}".`);
-    setPendingDelete(null);
+    try {
+      await onDeleteDriver(pendingDelete.id);
+      showToast(`Deleted "${pendingDelete.name}".`);
+    } catch (err) {
+      showToast(err.message || 'Failed to delete driver record.');
+    } finally {
+      setPendingDelete(null);
+    }
   };
 
   return (
@@ -308,6 +322,12 @@ export function AdminDashboard({
           </div>
         </div>
 
+        {loadError && (
+          <div className="notice-bar">
+            <span>{loadError}</span>
+          </div>
+        )}
+
         {toast && (
           <div className="notice-bar">
             <span>{toast}</span>
@@ -371,16 +391,6 @@ export function AdminDashboard({
                   onClick={() => setActiveTab('import')}
                 >
                   <UploadCloud size={15} /> Import
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    onResetSampleData();
-                    showToast('Restored default sample records.');
-                  }}
-                >
-                  <RotateCcw size={14} /> Reset Demo Data
                 </button>
               </div>
               <span className="toolbar-note">Accepted imports: Excel (.xlsx, .xls), CSV</span>
@@ -505,6 +515,9 @@ export function AdminDashboard({
         {/* ADD / EDIT DRIVER TAB */}
         {activeTab === 'add' && (
           <DriverForm
+            drivers={drivers}
+            customVehicles={customVehicles}
+            onAddCustomVehicle={onAddCustomVehicle}
             initialDriver={editingDriver}
             onSave={handleFormSave}
             onCancel={() => {

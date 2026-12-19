@@ -1,51 +1,76 @@
-import { INITIAL_DRIVERS } from '../data/constants';
+/**
+ * Live data client backed by Vercel Serverless API + Neon PostgreSQL.
+ */
+import { getAuthHeaders } from './auth';
 
-const DRIVERS_KEY = 'drivers_contact_records_v1';
-const ADMIN_AUTH_KEY = 'drivers_contact_admin_auth_v1';
-
-export function loadDrivers() {
-  try {
-    const raw = localStorage.getItem(DRIVERS_KEY);
-    if (!raw) {
-      localStorage.setItem(DRIVERS_KEY, JSON.stringify(INITIAL_DRIVERS));
-      return INITIAL_DRIVERS;
-    }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : INITIAL_DRIVERS;
-  } catch {
-    return INITIAL_DRIVERS;
+async function handleResponse(res, fallbackMessage) {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || fallbackMessage);
   }
+  return data;
 }
 
-export function saveDrivers(drivers) {
-  try {
-    localStorage.setItem(DRIVERS_KEY, JSON.stringify(drivers));
-  } catch (err) {
-    console.error('Failed to save drivers:', err);
-  }
+export async function fetchDrivers() {
+  const res = await fetch('/api/drivers', {
+    headers: getAuthHeaders(),
+  });
+  const data = await handleResponse(res, 'Failed to load driver records.');
+  return Array.isArray(data.drivers) ? data.drivers : [];
 }
 
-export function resetDrivers() {
-  saveDrivers(INITIAL_DRIVERS);
-  return INITIAL_DRIVERS;
+export async function createDriverApi(driver) {
+  const res = await fetch('/api/drivers', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(driver),
+  });
+  const data = await handleResponse(res, 'Failed to save driver record.');
+  return data.driver;
 }
 
-export function loadAdminAuth() {
-  try {
-    return sessionStorage.getItem(ADMIN_AUTH_KEY) === 'true';
-  } catch {
-    return false;
-  }
+export async function updateDriverApi(driver) {
+  const res = await fetch(`/api/drivers/${encodeURIComponent(driver.id)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(driver),
+  });
+  const data = await handleResponse(res, 'Failed to update driver record.');
+  return data.driver;
 }
 
-export function saveAdminAuth(isAuthenticated) {
-  try {
-    if (isAuthenticated) {
-      sessionStorage.setItem(ADMIN_AUTH_KEY, 'true');
-    } else {
-      sessionStorage.removeItem(ADMIN_AUTH_KEY);
-    }
-  } catch {
-    // ignore storage errors
-  }
+export async function deleteDriverApi(id) {
+  const res = await fetch(`/api/drivers/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  return handleResponse(res, 'Failed to delete driver record.');
+}
+
+export async function importDriversApi(records, mode = 'append') {
+  const res = await fetch('/api/drivers/import', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ records, mode }),
+  });
+  const data = await handleResponse(res, 'Failed to import records.');
+  return Array.isArray(data.drivers) ? data.drivers : [];
+}
+
+export async function fetchCustomVehicles() {
+  const res = await fetch('/api/vehicles', {
+    headers: getAuthHeaders(),
+  });
+  const data = await handleResponse(res, 'Failed to load custom vehicles.');
+  return Array.isArray(data.vehicles) ? data.vehicles : [];
+}
+
+export async function addCustomVehicleApi(name) {
+  const res = await fetch('/api/vehicles', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ name }),
+  });
+  const data = await handleResponse(res, 'Failed to save custom vehicle.');
+  return Array.isArray(data.vehicles) ? data.vehicles : [];
 }

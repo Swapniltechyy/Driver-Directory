@@ -1,0 +1,113 @@
+/**
+ * Live authentication client backed by Vercel Serverless API + Neon PostgreSQL.
+ */
+
+const TOKEN_KEY = 'drivers_contact_token_v1';
+const SESSION_KEY = 'drivers_contact_session_v1';
+
+export function getToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function getAuthHeaders() {
+  const token = getToken();
+  return token
+    ? {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      }
+    : { 'Content-Type': 'application/json' };
+}
+
+function saveAuth(token, session) {
+  try {
+    if (token && session) {
+      localStorage.setItem(TOKEN_KEY, token);
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(SESSION_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getCurrentSession() {
+  try {
+    const token = getToken();
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!token || !raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.role) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function verifySession() {
+  const token = getToken();
+  if (!token) return null;
+  try {
+    const res = await fetch('/api/auth/me', {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      logout();
+      return null;
+    }
+    const data = await res.json();
+    if (data?.session) {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(data.session));
+      return data.session;
+    }
+    return null;
+  } catch {
+    return getCurrentSession();
+  }
+}
+
+export async function loginAdmin({ identifier, password }) {
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, password, adminOnly: true }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.error || 'Invalid admin credentials.' };
+    }
+    saveAuth(data.token, data.session);
+    return { ok: true, session: data.session };
+  } catch {
+    return { ok: false, error: 'Unable to reach server. Please try again.' };
+  }
+}
+
+export async function loginUser({ email, password }) {
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.error || 'Invalid email or password.' };
+    }
+    saveAuth(data.token, data.session);
+    return { ok: true, session: data.session };
+  } catch {
+    return { ok: false, error: 'Unable to reach server. Please try again.' };
+  }
+}
+
+export function logout() {
+  saveAuth(null, null);
+}

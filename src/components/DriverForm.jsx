@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Save, Plus, X } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Save, Plus, X, ChevronDown } from 'lucide-react';
 import {
   CAR_CATEGORIES,
   ROLE_CATEGORIES,
@@ -27,9 +27,95 @@ function getEmptyForm() {
   };
 }
 
-export function DriverForm({ initialDriver, onSave, onCancel }) {
+export function DriverForm({
+  drivers = [],
+  customVehicles = [],
+  onAddCustomVehicle,
+  initialDriver,
+  onSave,
+  onCancel,
+}) {
   const [form, setForm] = useState(getEmptyForm());
   const [error, setError] = useState('');
+  const [localAddedVehicles, setLocalAddedVehicles] = useState([]);
+  const [cityMenuOpen, setCityMenuOpen] = useState(false);
+  const [areaMenuOpen, setAreaMenuOpen] = useState(false);
+  const cityWrapRef = useRef(null);
+  const areaWrapRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (e) => {
+      if (cityWrapRef.current && !cityWrapRef.current.contains(e.target)) {
+        setCityMenuOpen(false);
+      }
+      if (areaWrapRef.current && !areaWrapRef.current.contains(e.target)) {
+        setAreaMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  const existingCities = useMemo(() => {
+    const map = new Map();
+    drivers.forEach((d) => {
+      const value = String(d.city || '').trim();
+      if (!value) return;
+      const key = value.toLowerCase();
+      if (!map.has(key)) map.set(key, value);
+    });
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [drivers]);
+
+  const existingAreas = useMemo(() => {
+    const typedCity = form.city.trim().toLowerCase();
+    const filteredMap = new Map();
+    const allMap = new Map();
+
+    drivers.forEach((d) => {
+      const areaVal = String(d.area || '').trim();
+      if (!areaVal) return;
+      const areaKey = areaVal.toLowerCase();
+      if (!allMap.has(areaKey)) allMap.set(areaKey, areaVal);
+
+      const cityVal = String(d.city || '').trim().toLowerCase();
+      if (typedCity && cityVal === typedCity && !filteredMap.has(areaKey)) {
+        filteredMap.set(areaKey, areaVal);
+      }
+    });
+
+    const source = filteredMap.size > 0 ? filteredMap : allMap;
+    return Array.from(source.values()).sort((a, b) => a.localeCompare(b));
+  }, [drivers, form.city]);
+
+  const allVehicleOptions = useMemo(() => {
+    const map = new Map();
+    CAR_CATEGORIES.forEach((v) => {
+      const value = String(v || '').trim();
+      if (value) map.set(value.toLowerCase(), value);
+    });
+    [...customVehicles, ...localAddedVehicles].forEach((v) => {
+      const value = String(v || '').trim();
+      if (!value || value === 'Unspecified') return;
+      const key = value.toLowerCase();
+      if (!map.has(key)) map.set(key, value);
+    });
+    drivers.forEach((d) => {
+      (d.vehicles || []).forEach((v) => {
+        const value = String(v || '').trim();
+        if (!value || value === 'Unspecified') return;
+        const key = value.toLowerCase();
+        if (!map.has(key)) map.set(key, value);
+      });
+    });
+    form.vehicles.forEach((v) => {
+      const value = String(v || '').trim();
+      if (!value || value === 'Unspecified') return;
+      const key = value.toLowerCase();
+      if (!map.has(key)) map.set(key, value);
+    });
+    return Array.from(map.values());
+  }, [drivers, customVehicles, localAddedVehicles, form.vehicles]);
 
   useEffect(() => {
     if (initialDriver) {
@@ -76,12 +162,22 @@ export function DriverForm({ initialDriver, onSave, onCancel }) {
     });
   };
 
-  const addCustomVehicle = () => {
+  const addCustomVehicle = async () => {
     const cleaned = form.customVehicle.trim();
     if (!cleaned) return;
+    setLocalAddedVehicles((prev) =>
+      prev.some((v) => v.toLowerCase() === cleaned.toLowerCase()) ? prev : [...prev, cleaned]
+    );
+    if (onAddCustomVehicle) {
+      try {
+        await onAddCustomVehicle(cleaned);
+      } catch (err) {
+        setError(err.message || 'Failed to save custom vehicle.');
+      }
+    }
     setForm((prev) => ({
       ...prev,
-      vehicles: prev.vehicles.includes(cleaned)
+      vehicles: prev.vehicles.some((v) => v.toLowerCase() === cleaned.toLowerCase())
         ? prev.vehicles
         : [...prev.vehicles, cleaned],
       customVehicle: '',
@@ -105,6 +201,12 @@ export function DriverForm({ initialDriver, onSave, onCancel }) {
       .split(/[\r\n,;/]+/)
       .map((p) => p.replace(/\D/g, '').trim())
       .filter(Boolean);
+    const whatsappDigits = form.whatsapp.replace(/\D/g, '').trim();
+    const pendingCustom = form.customVehicle.trim();
+    const finalVehicles =
+      pendingCustom && !form.vehicles.some((v) => v.toLowerCase() === pendingCustom.toLowerCase())
+        ? [...form.vehicles, pendingCustom]
+        : form.vehicles;
 
     if (!trimmedName) {
       setError('Please enter the driver/contact full name.');
@@ -118,12 +220,44 @@ export function DriverForm({ initialDriver, onSave, onCancel }) {
       setError('Each phone number must be exactly 10 digits.');
       return;
     }
+    if (!whatsappDigits || whatsappDigits.length !== 10) {
+      setError('Please enter a valid 10-digit WhatsApp number.');
+      return;
+    }
     if (!form.city.trim()) {
       setError('Please enter a city / place.');
       return;
     }
+    if (!form.area.trim()) {
+      setError('Please enter an area / stand.');
+      return;
+    }
+    if (!form.numberPlate) {
+      setError('Please select a number plate type.');
+      return;
+    }
+    if (!form.vehicleNumber.trim()) {
+      setError('Please enter the vehicle number.');
+      return;
+    }
+    if (!form.vehicleQuality) {
+      setError('Please select the vehicle quality.');
+      return;
+    }
+    if (!form.driverBehavior) {
+      setError('Please select the driver behavior.');
+      return;
+    }
+    if (finalVehicles.length === 0) {
+      setError('Please select or add at least one car category / vehicle model.');
+      return;
+    }
     if (form.categories.length === 0) {
       setError('Select at least one category (Driver, Vendor, or Owner).');
+      return;
+    }
+    if (!form.rating || Number(form.rating) < 1) {
+      setError('Please give a star rating (1 to 5 stars).');
       return;
     }
 
@@ -131,26 +265,22 @@ export function DriverForm({ initialDriver, onSave, onCancel }) {
       id: initialDriver?.id || `drv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: trimmedName,
       phones,
-      whatsapp: form.whatsapp.replace(/[^\d+]/g, '').trim() || phones[0],
-      vehicles: form.vehicles.length > 0 ? form.vehicles : ['Unspecified'],
+      whatsapp: whatsappDigits,
+      vehicles: finalVehicles,
       city: form.city.trim(),
-      area: form.area.trim() || 'Main Stand',
+      area: form.area.trim(),
       numberPlate: form.numberPlate,
       vehicleNumber: form.vehicleNumber.trim().toUpperCase(),
       vehicleQuality: form.vehicleQuality,
       driverBehavior: form.driverBehavior,
       categories: form.categories,
-      rating: Number(form.rating) || 0,
+      rating: Number(form.rating),
       createdAt: initialDriver?.createdAt || new Date().toISOString(),
     };
 
     setError('');
     onSave(record);
   };
-
-  const customSelectedVehicles = form.vehicles.filter(
-    (v) => !CAR_CATEGORIES.includes(v)
-  );
 
   return (
     <form className="form-card" onSubmit={handleSubmit}>
@@ -211,15 +341,21 @@ export function DriverForm({ initialDriver, onSave, onCancel }) {
         {/* WhatsApp Number */}
         <div className="form-group">
           <label className="form-label" htmlFor="drv-whatsapp">
-            WhatsApp Number
+            WhatsApp Number *
           </label>
           <input
             id="drv-whatsapp"
             className="control"
             type="text"
-            placeholder="Enter WhatsApp number"
+            inputMode="numeric"
+            placeholder="Enter 10-digit WhatsApp number"
             value={form.whatsapp}
-            onChange={(e) => setForm({ ...form, whatsapp: e.target.value })}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                whatsapp: e.target.value.replace(/\D/g, '').slice(0, 10),
+              })
+            }
           />
         </div>
 
@@ -228,35 +364,105 @@ export function DriverForm({ initialDriver, onSave, onCancel }) {
           <label className="form-label" htmlFor="drv-city">
             City / Place *
           </label>
-          <input
-            id="drv-city"
-            className="control"
-            type="text"
-            placeholder="e.g. Darjeeling, Siliguri, Matigara"
-            value={form.city}
-            onChange={(e) => setForm({ ...form, city: e.target.value })}
-          />
+          <div className="combobox-wrap" ref={cityWrapRef}>
+            <input
+              id="drv-city"
+              className="control combobox-input"
+              type="text"
+              placeholder="e.g. Darjeeling, Siliguri, Matigara"
+              value={form.city}
+              onChange={(e) => setForm({ ...form, city: e.target.value })}
+            />
+            <button
+              type="button"
+              className="combobox-toggle-btn"
+              onClick={() => {
+                setCityMenuOpen((prev) => !prev);
+                setAreaMenuOpen(false);
+              }}
+              aria-label="Choose existing city"
+              title="Choose existing city"
+            >
+              <ChevronDown size={16} />
+            </button>
+            {cityMenuOpen && (
+              <div className="combobox-menu" role="listbox">
+                {existingCities.length > 0 ? (
+                  existingCities.map((city) => (
+                    <button
+                      key={city}
+                      type="button"
+                      className="combobox-option"
+                      onClick={() => {
+                        setForm({ ...form, city });
+                        setCityMenuOpen(false);
+                      }}
+                    >
+                      {city}
+                    </button>
+                  ))
+                ) : (
+                  <div className="combobox-empty">No saved cities yet</div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Area / Stand */}
         <div className="form-group">
           <label className="form-label" htmlFor="drv-area">
-            Area / Stand
+            Area / Stand *
           </label>
-          <input
-            id="drv-area"
-            className="control"
-            type="text"
-            placeholder="e.g. Chowrasta Stand, NJP, Khaprail More"
-            value={form.area}
-            onChange={(e) => setForm({ ...form, area: e.target.value })}
-          />
+          <div className="combobox-wrap" ref={areaWrapRef}>
+            <input
+              id="drv-area"
+              className="control combobox-input"
+              type="text"
+              placeholder="e.g. Chowrasta Stand, NJP, Khaprail More"
+              value={form.area}
+              onChange={(e) => setForm({ ...form, area: e.target.value })}
+            />
+            <button
+              type="button"
+              className="combobox-toggle-btn"
+              onClick={() => {
+                setAreaMenuOpen((prev) => !prev);
+                setCityMenuOpen(false);
+              }}
+              aria-label="Choose existing area or stand"
+              title="Choose existing area or stand"
+            >
+              <ChevronDown size={16} />
+            </button>
+            {areaMenuOpen && (
+              <div className="combobox-menu" role="listbox">
+                {existingAreas.length > 0 ? (
+                  existingAreas.map((area) => (
+                    <button
+                      key={area}
+                      type="button"
+                      className="combobox-option"
+                      onClick={() => {
+                        setForm({ ...form, area });
+                        setAreaMenuOpen(false);
+                      }}
+                    >
+                      {area}
+                    </button>
+                  ))
+                ) : (
+                  <div className="combobox-empty">No saved stands yet</div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Number Plate */}
         <div className="form-group">
           <label className="form-label" htmlFor="drv-plate">
-            Number Plate Type
+            Number Plate Type *
           </label>
           <select
             id="drv-plate"
@@ -275,13 +481,13 @@ export function DriverForm({ initialDriver, onSave, onCancel }) {
         {/* Vehicle Number */}
         <div className="form-group">
           <label className="form-label" htmlFor="drv-vnum">
-            Vehicle Number
+            Vehicle Number *
           </label>
           <input
             id="drv-vnum"
             className="control"
             type="text"
-            placeholder="e.g. WB76C1768 (optional)"
+            placeholder="e.g. WB76C1768"
             value={form.vehicleNumber}
             onChange={(e) => setForm({ ...form, vehicleNumber: e.target.value })}
           />
@@ -290,7 +496,7 @@ export function DriverForm({ initialDriver, onSave, onCancel }) {
         {/* Vehicle Quality */}
         <div className="form-group">
           <label className="form-label" htmlFor="drv-vqual">
-            Vehicle Quality
+            Vehicle Quality *
           </label>
           <select
             id="drv-vqual"
@@ -309,7 +515,7 @@ export function DriverForm({ initialDriver, onSave, onCancel }) {
         {/* Driver Behavior */}
         <div className="form-group">
           <label className="form-label" htmlFor="drv-behav">
-            Driver Behavior
+            Driver Behavior *
           </label>
           <select
             id="drv-behav"
@@ -327,9 +533,9 @@ export function DriverForm({ initialDriver, onSave, onCancel }) {
 
         {/* Car Category Multi-Select (Image 4) */}
         <div className="form-group full-width">
-          <span className="form-label">Car Category / Vehicle Model(s)</span>
+          <span className="form-label">Car Category / Vehicle Model(s) *</span>
           <div className="vehicle-chip-grid">
-            {CAR_CATEGORIES.map((vehicle) => {
+            {allVehicleOptions.map((vehicle) => {
               const selected = form.vehicles.includes(vehicle);
               return (
                 <button
@@ -342,17 +548,6 @@ export function DriverForm({ initialDriver, onSave, onCancel }) {
                 </button>
               );
             })}
-            {customSelectedVehicles.map((vehicle) => (
-              <button
-                key={vehicle}
-                type="button"
-                className="vehicle-chip selected"
-                onClick={() => toggleVehicle(vehicle)}
-                title="Click to remove"
-              >
-                {vehicle} ×
-              </button>
-            ))}
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 8, maxWidth: 380 }}>
             <input
@@ -399,7 +594,7 @@ export function DriverForm({ initialDriver, onSave, onCancel }) {
 
         {/* Rating Picker */}
         <div className="form-group full-width">
-          <span className="form-label">Star Rating</span>
+          <span className="form-label">Star Rating *</span>
           <div className="rating-picker">
             <StarRating
               value={form.rating}

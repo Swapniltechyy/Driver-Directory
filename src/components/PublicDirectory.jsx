@@ -17,7 +17,7 @@ import { CAR_CATEGORIES, ROLE_CATEGORIES } from '../data/constants';
 import { StarRating } from './StarRating';
 import { getBadgeClass } from './DriverDetailModal';
 
-export function PublicDirectory({ drivers, onSelectDriver }) {
+export function PublicDirectory({ drivers, customVehicles = [], onSelectDriver }) {
   const [search, setSearch] = useState('');
   const [selectedCity, setSelectedCity] = useState('ALL');
   const [selectedArea, setSelectedArea] = useState('ALL');
@@ -51,14 +51,27 @@ export function PublicDirectory({ drivers, onSelectDriver }) {
   }, [drivers, selectedCity]);
 
   const carOptions = useMemo(() => {
-    const set = new Set(CAR_CATEGORIES);
+    const map = new Map();
+    CAR_CATEGORIES.forEach((v) => {
+      const value = String(v || '').trim();
+      if (value) map.set(value.toLowerCase(), value);
+    });
+    customVehicles.forEach((v) => {
+      const value = String(v || '').trim();
+      if (!value || value === 'Unspecified') return;
+      const key = value.toLowerCase();
+      if (!map.has(key)) map.set(key, value);
+    });
     drivers.forEach((d) => {
       (d.vehicles || []).forEach((v) => {
-        if (v && v !== 'Unspecified') set.add(v);
+        const value = String(v || '').trim();
+        if (!value || value === 'Unspecified') return;
+        const key = value.toLowerCase();
+        if (!map.has(key)) map.set(key, value);
       });
     });
-    return Array.from(set);
-  }, [drivers]);
+    return Array.from(map.values());
+  }, [drivers, customVehicles]);
 
   const toggleRole = (role) => {
     setSelectedRoles((prev) =>

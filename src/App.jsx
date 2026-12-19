@@ -1,126 +1,179 @@
-import React, { useEffect, useState } from 'react';
-import { Phone } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Phone, LogOut } from 'lucide-react';
 import { PublicDirectory } from './components/PublicDirectory';
 import { AdminDashboard } from './components/AdminDashboard';
-import { AdminLoginModal } from './components/AdminLoginModal';
+import { AuthGate } from './components/AuthGate';
 import { DriverDetailModal } from './components/DriverDetailModal';
 import {
-  loadDrivers,
-  saveDrivers,
-  resetDrivers,
-  loadAdminAuth,
-  saveAdminAuth,
+  fetchDrivers,
+  createDriverApi,
+  updateDriverApi,
+  deleteDriverApi,
+  importDriversApi,
+  fetchCustomVehicles,
+  addCustomVehicleApi,
 } from './utils/storage';
+import { getCurrentSession, verifySession, logout } from './utils/auth';
 
 export default function App() {
-  const [drivers, setDrivers] = useState(() => loadDrivers());
-  const [isAdmin, setIsAdmin] = useState(() => loadAdminAuth());
-  const [view, setView] = useState('directory'); // directory | admin
-  const [loginOpen, setLoginOpen] = useState(false);
+  const [drivers, setDrivers] = useState([]);
+  const [customVehicles, setCustomVehicles] = useState([]);
+  const [loadingData, setLoadingData] = useState(false);
+  const [dataError, setDataError] = useState('');
+  const [session, setSession] = useState(() => getCurrentSession());
+  const [isAdminRoute, setIsAdminRoute] = useState(
+    () => window.location.pathname === '/admin'
+  );
   const [selectedDriver, setSelectedDriver] = useState(null);
 
-  useEffect(() => {
-    saveDrivers(drivers);
-  }, [drivers]);
+  const loadDirectoryData = useCallback(async () => {
+    setLoadingData(true);
+    setDataError('');
+    try {
+      const [driverList, vehicleList] = await Promise.all([
+        fetchDrivers(),
+        fetchCustomVehicles(),
+      ]);
+      setDrivers(driverList);
+      setCustomVehicles(vehicleList);
+    } catch (err) {
+      setDataError(err.message || 'Failed to load data from server.');
+    } finally {
+      setLoadingData(false);
+    }
+  }, []);
 
   useEffect(() => {
-    saveAdminAuth(isAdmin);
-  }, [isAdmin]);
+    let active = true;
+    verifySession().then((verified) => {
+      if (!active) return;
+      if (verified) {
+        setSession(verified);
+      } else {
+        setSession(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (session) {
+      loadDirectoryData();
+    } else {
+      setDrivers([]);
+      setCustomVehicles([]);
+    }
+  }, [session, loadDirectoryData]);
 
   useEffect(() => {
     const checkRoute = () => {
-      if (window.location.pathname === '/admin') {
-        if (isAdmin) {
-          setView('admin');
-        } else {
-          setLoginOpen(true);
-        }
-      } else {
-        setView('directory');
-      }
+      setIsAdminRoute(window.location.pathname === '/admin');
     };
-    checkRoute();
     window.addEventListener('popstate', checkRoute);
     return () => window.removeEventListener('popstate', checkRoute);
-  }, [isAdmin]);
+  }, []);
 
-  const handleSaveDriver = (record) => {
-    setDrivers((prev) => {
-      const exists = prev.some((d) => d.id === record.id);
-      if (exists) {
-        return prev.map((d) => (d.id === record.id ? record : d));
-      }
-      return [record, ...prev];
-    });
+  const navigate = (path) => {
+    if (window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    setIsAdminRoute(path === '/admin');
   };
 
-  const handleDeleteDriver = (id) => {
+  const handleAddCustomVehicle = async (name) => {
+    const updated = await addCustomVehicleApi(name);
+    setCustomVehicles(updated);
+    return updated;
+  };
+
+  const handleSaveDriver = async (record) => {
+    const exists = drivers.some((d) => d.id === record.id);
+    if (exists) {
+      const updated = await updateDriverApi(record);
+      setDrivers((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    } else {
+      const created = await createDriverApi(record);
+      setDrivers((prev) => [created, ...prev]);
+    }
+    const latestVehicles = await fetchCustomVehicles().catch(() => customVehicles);
+    setCustomVehicles(latestVehicles);
+  };
+
+  const handleDeleteDriver = async (id) => {
+    await deleteDriverApi(id);
     setDrivers((prev) => prev.filter((d) => d.id !== id));
   };
 
-  const handleImportRecords = (records, mode) => {
-    if (mode === 'replace') {
-      setDrivers(records);
-    } else {
-      setDrivers((prev) => [...records, ...prev]);
-    }
+  const handleImportRecords = async (records, mode) => {
+    const updatedDrivers = await importDriversApi(records, mode);
+    setDrivers(updatedDrivers);
+    const latestVehicles = await fetchCustomVehicles().catch(() => customVehicles);
+    setCustomVehicles(latestVehicles);
   };
 
-  const handleResetSampleData = () => {
-    setDrivers(resetDrivers());
-  };
-
-  const handleOpenAdmin = () => {
-    if (isAdmin) {
-      setView('admin');
-    } else {
-      setLoginOpen(true);
-    }
-  };
-
-  const handleLoginSuccess = () => {
-    setIsAdmin(true);
-    setLoginOpen(false);
-    setView('admin');
-    if (window.location.pathname !== '/admin') {
-      window.history.pushState({}, '', '/admin');
-    }
-  };
-
-  const handleBackToDirectory = () => {
-    setView('directory');
-    if (window.location.pathname !== '/') {
-      window.history.pushState({}, '', '/');
+  const handleAuthSuccess = (nextSession) => {
+    setSession(nextSession);
+    if (nextSession.role === 'admin' && isAdminRoute) {
+      navigate('/admin');
+    } else if (!isAdminRoute) {
+      navigate('/');
     }
   };
 
   const handleSignOut = () => {
-    setIsAdmin(false);
-    setView('directory');
-    if (window.location.pathname !== '/') {
-      window.history.pushState({}, '', '/');
-    }
+    logout();
+    setSession(null);
+    setDrivers([]);
+    setCustomVehicles([]);
+    setSelectedDriver(null);
+    navigate('/');
   };
 
-  if (view === 'admin' && isAdmin) {
+  // Protected /admin route — requires admin role
+  if (isAdminRoute) {
+    if (session?.role === 'admin') {
+      return (
+        <AdminDashboard
+          drivers={drivers}
+          customVehicles={customVehicles}
+          onAddCustomVehicle={handleAddCustomVehicle}
+          onSaveDriver={handleSaveDriver}
+          onDeleteDriver={handleDeleteDriver}
+          onImportRecords={handleImportRecords}
+          onBackToDirectory={() => navigate('/')}
+          onSignOut={handleSignOut}
+          loading={loadingData}
+          error={dataError}
+        />
+      );
+    }
+
     return (
-      <AdminDashboard
-        drivers={drivers}
-        onSaveDriver={handleSaveDriver}
-        onDeleteDriver={handleDeleteDriver}
-        onImportRecords={handleImportRecords}
-        onResetSampleData={handleResetSampleData}
-        onBackToDirectory={handleBackToDirectory}
-        onSignOut={handleSignOut}
+      <AuthGate
+        mode="admin"
+        onAuthSuccess={handleAuthSuccess}
+        onBackToDirectory={() => navigate('/')}
       />
     );
+  }
+
+  // Protected user view — requires authenticated user or admin session
+  if (!session) {
+    return <AuthGate mode="user" onAuthSuccess={handleAuthSuccess} />;
   }
 
   return (
     <>
       <header className="top-nav">
         <div className="top-nav-inner">
-          <div className="brand" onClick={() => setView('directory')} role="button" tabIndex={0}>
+          <div
+            className="brand"
+            onClick={() => navigate('/')}
+            role="button"
+            tabIndex={0}
+          >
             <img src="/logo.jpg" alt="PlanMyTour logo" className="brand-logo-img" />
             <div className="brand-text nav-center-title">
               <h1>
@@ -130,24 +183,35 @@ export default function App() {
             </div>
           </div>
 
-          <div className="nav-actions" />
+          <div className="nav-actions user-nav-actions">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleSignOut}
+            >
+              <LogOut size={14} /> Sign out
+            </button>
+          </div>
         </div>
       </header>
 
+      {dataError && (
+        <div className="directory-page" style={{ paddingBottom: 0 }}>
+          <div className="notice-bar">
+            <span>{dataError}</span>
+          </div>
+        </div>
+      )}
+
       <PublicDirectory
         drivers={drivers}
+        customVehicles={customVehicles}
         onSelectDriver={(driver) => setSelectedDriver(driver)}
       />
 
       <DriverDetailModal
         driver={selectedDriver}
         onClose={() => setSelectedDriver(null)}
-      />
-
-      <AdminLoginModal
-        isOpen={loginOpen}
-        onClose={() => setLoginOpen(false)}
-        onLoginSuccess={handleLoginSuccess}
       />
     </>
   );
