@@ -125,7 +125,7 @@ export function AuthGate({ mode = 'user', onAuthSuccess, onBackToDirectory }) {
                 id="auth-identifier"
                 className="control has-icon"
                 type={isAdminMode ? 'text' : 'email'}
-                placeholder={isAdminMode ? 'admin or admin@planmytour.com' : 'you@example.com'}
+                placeholder={isAdminMode ? 'admin or admin@planmytour.com' : ''}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 autoFocus
