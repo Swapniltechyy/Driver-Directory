@@ -1796,10 +1796,19 @@ select.control {
   color: var(--black);
   background: var(--white);
   border-bottom: 1px solid #e5e7eb;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .combobox-option:last-child {
   border-bottom: none;
+}
+
+.combobox-option.selected {
+  background: var(--black);
+  color: var(--white);
 }
 
 .combobox-option:hover {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Save, Plus, X, ChevronDown } from 'lucide-react';
+import { Save, Plus, X, ChevronDown, Check } from 'lucide-react';
 import {
   CAR_CATEGORIES,
   ROLE_CATEGORIES,
@@ -8,6 +8,19 @@ import {
   BEHAVIOR_LEVELS,
 } from '../data/constants';
 import { StarRating } from './StarRating';
+
+function splitList(raw) {
+  const map = new Map();
+  String(raw || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .forEach((item) => {
+      const key = item.toLowerCase();
+      if (!map.has(key)) map.set(key, item);
+    });
+  return Array.from(map.values());
+}
 
 function getEmptyForm() {
   return {
@@ -59,34 +72,58 @@ export function DriverForm({
   const existingCities = useMemo(() => {
     const map = new Map();
     drivers.forEach((d) => {
-      const value = String(d.city || '').trim();
-      if (!value) return;
-      const key = value.toLowerCase();
-      if (!map.has(key)) map.set(key, value);
+      splitList(d.city).forEach((value) => {
+        const key = value.toLowerCase();
+        if (!map.has(key)) map.set(key, value);
+      });
     });
     return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [drivers]);
 
+  const selectedCityKeys = useMemo(
+    () => new Set(splitList(form.city).map((c) => c.toLowerCase())),
+    [form.city]
+  );
+
+  const selectedAreaKeys = useMemo(
+    () => new Set(splitList(form.area).map((a) => a.toLowerCase())),
+    [form.area]
+  );
+
   const existingAreas = useMemo(() => {
-    const typedCity = form.city.trim().toLowerCase();
     const filteredMap = new Map();
     const allMap = new Map();
 
     drivers.forEach((d) => {
-      const areaVal = String(d.area || '').trim();
-      if (!areaVal) return;
-      const areaKey = areaVal.toLowerCase();
-      if (!allMap.has(areaKey)) allMap.set(areaKey, areaVal);
+      const driverAreas = splitList(d.area);
+      const driverCityKeys = splitList(d.city).map((c) => c.toLowerCase());
+      const matchesSelectedCity =
+        selectedCityKeys.size > 0 && driverCityKeys.some((ck) => selectedCityKeys.has(ck));
 
-      const cityVal = String(d.city || '').trim().toLowerCase();
-      if (typedCity && cityVal === typedCity && !filteredMap.has(areaKey)) {
-        filteredMap.set(areaKey, areaVal);
-      }
+      driverAreas.forEach((areaVal) => {
+        const areaKey = areaVal.toLowerCase();
+        if (!allMap.has(areaKey)) allMap.set(areaKey, areaVal);
+        if (matchesSelectedCity && !filteredMap.has(areaKey)) {
+          filteredMap.set(areaKey, areaVal);
+        }
+      });
     });
 
     const source = filteredMap.size > 0 ? filteredMap : allMap;
     return Array.from(source.values()).sort((a, b) => a.localeCompare(b));
-  }, [drivers, form.city]);
+  }, [drivers, selectedCityKeys]);
+
+  const toggleMultiField = (field, item) => {
+    setForm((prev) => {
+      const current = splitList(prev[field]);
+      const itemKey = item.toLowerCase();
+      const exists = current.some((v) => v.toLowerCase() === itemKey);
+      const next = exists
+        ? current.filter((v) => v.toLowerCase() !== itemKey)
+        : [...current, item];
+      return { ...prev, [field]: next.join(', ') };
+    });
+  };
 
   const allVehicleOptions = useMemo(() => {
     const map = new Map();
@@ -152,11 +189,12 @@ export function DriverForm({
 
   const toggleVehicle = (vehicle) => {
     setForm((prev) => {
-      const exists = prev.vehicles.includes(vehicle);
+      const key = vehicle.toLowerCase();
+      const exists = prev.vehicles.some((v) => v.toLowerCase() === key);
       return {
         ...prev,
         vehicles: exists
-          ? prev.vehicles.filter((v) => v !== vehicle)
+          ? prev.vehicles.filter((v) => v.toLowerCase() !== key)
           : [...prev.vehicles, vehicle],
       };
     });
@@ -224,12 +262,15 @@ export function DriverForm({
       setError('Please enter a valid 10-digit WhatsApp number.');
       return;
     }
-    if (!form.city.trim()) {
-      setError('Please enter a city / place.');
+    const normalizedCities = splitList(form.city);
+    const normalizedAreas = splitList(form.area);
+
+    if (normalizedCities.length === 0) {
+      setError('Please enter at least one city / place.');
       return;
     }
-    if (!form.area.trim()) {
-      setError('Please enter an area / stand.');
+    if (normalizedAreas.length === 0) {
+      setError('Please enter at least one area / stand.');
       return;
     }
     if (!form.numberPlate) {
@@ -267,8 +308,8 @@ export function DriverForm({
       phones,
       whatsapp: whatsappDigits,
       vehicles: finalVehicles,
-      city: form.city.trim(),
-      area: form.area.trim(),
+      city: normalizedCities.join(', '),
+      area: normalizedAreas.join(', '),
       numberPlate: form.numberPlate,
       vehicleNumber: form.vehicleNumber.trim().toUpperCase(),
       vehicleQuality: form.vehicleQuality,
@@ -386,27 +427,29 @@ export function DriverForm({
               <ChevronDown size={16} />
             </button>
             {cityMenuOpen && (
-              <div className="combobox-menu" role="listbox">
+              <div className="combobox-menu" role="listbox" aria-multiselectable="true">
                 {existingCities.length > 0 ? (
-                  existingCities.map((city) => (
-                    <button
-                      key={city}
-                      type="button"
-                      className="combobox-option"
-                      onClick={() => {
-                        setForm({ ...form, city });
-                        setCityMenuOpen(false);
-                      }}
-                    >
-                      {city}
-                    </button>
-                  ))
+                  existingCities.map((city) => {
+                    const isSelected = selectedCityKeys.has(city.toLowerCase());
+                    return (
+                      <button
+                        key={city}
+                        type="button"
+                        className={`combobox-option ${isSelected ? 'selected' : ''}`}
+                        onClick={() => toggleMultiField('city', city)}
+                      >
+                        <span>{city}</span>
+                        {isSelected && <Check size={14} />}
+                      </button>
+                    );
+                  })
                 ) : (
                   <div className="combobox-empty">No saved cities yet</div>
                 )}
               </div>
             )}
           </div>
+          <span className="form-hint">Separate multiple cities with commas or select from dropdown.</span>
         </div>
 
         {/* Area / Stand */}
@@ -419,7 +462,7 @@ export function DriverForm({
               id="drv-area"
               className="control combobox-input"
               type="text"
-              placeholder="e.g. Chowrasta Stand, NJP, Khaprail More"
+              placeholder="e.g. Hakimpara, NJP"
               value={form.area}
               onChange={(e) => setForm({ ...form, area: e.target.value })}
             />
@@ -436,27 +479,29 @@ export function DriverForm({
               <ChevronDown size={16} />
             </button>
             {areaMenuOpen && (
-              <div className="combobox-menu" role="listbox">
+              <div className="combobox-menu" role="listbox" aria-multiselectable="true">
                 {existingAreas.length > 0 ? (
-                  existingAreas.map((area) => (
-                    <button
-                      key={area}
-                      type="button"
-                      className="combobox-option"
-                      onClick={() => {
-                        setForm({ ...form, area });
-                        setAreaMenuOpen(false);
-                      }}
-                    >
-                      {area}
-                    </button>
-                  ))
+                  existingAreas.map((area) => {
+                    const isSelected = selectedAreaKeys.has(area.toLowerCase());
+                    return (
+                      <button
+                        key={area}
+                        type="button"
+                        className={`combobox-option ${isSelected ? 'selected' : ''}`}
+                        onClick={() => toggleMultiField('area', area)}
+                      >
+                        <span>{area}</span>
+                        {isSelected && <Check size={14} />}
+                      </button>
+                    );
+                  })
                 ) : (
                   <div className="combobox-empty">No saved stands yet</div>
                 )}
               </div>
             )}
           </div>
+          <span className="form-hint">Separate multiple areas / stands with commas or select from dropdown.</span>
         </div>
 
         {/* Number Plate */}

@@ -1,13 +1,22 @@
 /**
  * Live authentication client backed by Vercel Serverless API + Neon PostgreSQL.
+ * Uses sessionStorage so closing the tab clears the session and requires login again.
  */
 
 const TOKEN_KEY = 'drivers_contact_token_v1';
 const SESSION_KEY = 'drivers_contact_session_v1';
 
+// Clear any legacy persistent tokens from localStorage
+try {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(SESSION_KEY);
+} catch {
+  // ignore storage errors
+}
+
 export function getToken() {
   try {
-    return localStorage.getItem(TOKEN_KEY) || '';
+    return sessionStorage.getItem(TOKEN_KEY) || '';
   } catch {
     return '';
   }
@@ -26,12 +35,14 @@ export function getAuthHeaders() {
 function saveAuth(token, session) {
   try {
     if (token && session) {
-      localStorage.setItem(TOKEN_KEY, token);
-      localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      sessionStorage.setItem(TOKEN_KEY, token);
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
     } else {
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(SESSION_KEY);
     }
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(SESSION_KEY);
   } catch {
     // ignore storage errors
   }
@@ -40,7 +51,7 @@ function saveAuth(token, session) {
 export function getCurrentSession() {
   try {
     const token = getToken();
-    const raw = localStorage.getItem(SESSION_KEY);
+    const raw = sessionStorage.getItem(SESSION_KEY);
     if (!token || !raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || !parsed.role) return null;
@@ -63,7 +74,7 @@ export async function verifySession() {
     }
     const data = await res.json();
     if (data?.session) {
-      localStorage.setItem(SESSION_KEY, JSON.stringify(data.session));
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(data.session));
       return data.session;
     }
     return null;

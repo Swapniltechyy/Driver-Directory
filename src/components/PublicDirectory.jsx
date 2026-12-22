@@ -17,6 +17,19 @@ import { CAR_CATEGORIES, ROLE_CATEGORIES } from '../data/constants';
 import { StarRating } from './StarRating';
 import { getBadgeClass } from './DriverDetailModal';
 
+function splitList(raw) {
+  const map = new Map();
+  String(raw || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .forEach((item) => {
+      const key = item.toLowerCase();
+      if (!map.has(key)) map.set(key, item);
+    });
+  return Array.from(map.values());
+}
+
 export function PublicDirectory({ drivers, customVehicles = [], onSelectDriver }) {
   const [search, setSearch] = useState('');
   const [selectedCity, setSelectedCity] = useState('ALL');
@@ -29,10 +42,10 @@ export function PublicDirectory({ drivers, customVehicles = [], onSelectDriver }
   const cities = useMemo(() => {
     const map = new Map();
     drivers.forEach((d) => {
-      const value = String(d.city || '').trim();
-      if (!value) return;
-      const key = value.toLowerCase();
-      if (!map.has(key)) map.set(key, value);
+      splitList(d.city).forEach((value) => {
+        const key = value.toLowerCase();
+        if (!map.has(key)) map.set(key, value);
+      });
     });
     return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [drivers]);
@@ -40,12 +53,17 @@ export function PublicDirectory({ drivers, customVehicles = [], onSelectDriver }
   const areas = useMemo(() => {
     const map = new Map();
     drivers.forEach((d) => {
-      const cityVal = String(d.city || '').trim();
-      if (selectedCity !== 'ALL' && cityVal.toLowerCase() !== selectedCity.toLowerCase()) return;
-      const areaVal = String(d.area || '').trim();
-      if (!areaVal) return;
-      const key = areaVal.toLowerCase();
-      if (!map.has(key)) map.set(key, areaVal);
+      const driverCities = splitList(d.city).map((c) => c.toLowerCase());
+      if (
+        selectedCity !== 'ALL' &&
+        !driverCities.includes(selectedCity.toLowerCase())
+      ) {
+        return;
+      }
+      splitList(d.area).forEach((areaVal) => {
+        const key = areaVal.toLowerCase();
+        if (!map.has(key)) map.set(key, areaVal);
+      });
     });
     return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [drivers, selectedCity]);
@@ -114,14 +132,18 @@ export function PublicDirectory({ drivers, customVehicles = [], onSelectDriver }
 
       if (
         selectedCity !== 'ALL' &&
-        String(driver.city || '').trim().toLowerCase() !== selectedCity.toLowerCase()
+        !splitList(driver.city).some(
+          (c) => c.toLowerCase() === selectedCity.toLowerCase()
+        )
       ) {
         return false;
       }
 
       if (
         selectedArea !== 'ALL' &&
-        String(driver.area || '').trim().toLowerCase() !== selectedArea.toLowerCase()
+        !splitList(driver.area).some(
+          (a) => a.toLowerCase() === selectedArea.toLowerCase()
+        )
       ) {
         return false;
       }
